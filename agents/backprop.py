@@ -527,19 +527,14 @@ def source_time_grid(env: Any, num_steps: int) -> jax.Array:
     if isinstance(getattr(env.unwrapped, "plasmax_config", None), WorldModelConfig):
         # TimeAwareWrapper exposes KSTAR's native transition counter as time.
         return jnp.arange(num_steps, dtype=jnp.float32)
-    config = env.unwrapped.config
-    numerics = config.numerics
-    initial = float(numerics.t_initial)
+    tsc = env.unwrapped.config.time_step_calculator
+    initial = float(tsc.t_initial)
     current = initial
     times = []
     for _ in range(num_steps):
         times.append(current - initial)
-        next_time = current + float(numerics.fixed_dt.get_value(current))
-        current = (
-            min(next_time, float(numerics.t_final))
-            if numerics.exact_t_final
-            else next_time
-        )
+        next_time = current + float(tsc.dt.get_value(current))
+        current = min(next_time, float(tsc.t_final)) if tsc.exact_t_final else next_time
     return jnp.asarray(times)
 
 

@@ -2,138 +2,14 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from torax._src import state
-from torax._src.neoclassical.formulas import formulas, redl
-from torax._src.pedestal_model import pedestal_model_output
+from torax._src.geometry import eqdsk as eqdsk_lib
+from torax._src.neoclassical.formulas import redl
 
 import plasmax  # noqa: F401  # Applies the process-wide TORAX patches.
-
-_PEREVERZEV_FIELDS = (
-    "chi_face_ion_pereverzev",
-    "chi_face_el_pereverzev",
-    "full_v_heat_face_ion_pereverzev",
-    "full_v_heat_face_el_pereverzev",
-    "d_face_el_pereverzev",
-    "v_face_el_pereverzev",
-)
-
-
-def _trapped_fraction(epsilon: jax.Array, delta: jax.Array) -> jax.Array:
-    return formulas.calculate_f_trap(
-        SimpleNamespace(epsilon_face=epsilon, delta_face=delta)
-    )
-
-
-def _upstream_trapped_fraction(epsilon: jax.Array, delta: jax.Array) -> jax.Array:
-    """Reference expression from TORAX, evaluated away from its singular axis."""
-    epsilon_effective = 0.67 * (1.0 - 1.4 * jnp.abs(delta) * delta) * epsilon
-    aa = (1.0 - epsilon) / (1.0 + epsilon)
-    return 1.0 - jnp.sqrt(aa) * (1.0 - epsilon_effective) / (
-        1.0 + 2.0 * jnp.sqrt(epsilon_effective)
-    )
-
-
-@pytest.mark.parametrize("stacked", [False, True])
-def test_trapped_fraction_preserves_forward_values(stacked: bool) -> None:
-    epsilon = jnp.asarray([0.0, 1e-8, 0.08, 0.25, 0.4])
-    delta = jnp.asarray([0.0, -0.3, 0.0, 0.2, 0.4])
-    if stacked:
-        epsilon = jnp.stack([epsilon, epsilon * 0.8])
-        delta = jnp.stack([delta, delta * 0.9])
-
-    actual = jax.jit(_trapped_fraction)(epsilon, delta)
-    expected = _upstream_trapped_fraction(epsilon, delta)
-
-    np.testing.assert_array_equal(actual[..., 0], 0.0)
-    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-7)
-
-
-def test_trapped_fraction_zero_jvp_and_vjp_are_zero() -> None:
-    epsilon = jnp.asarray([0.0, 0.08, 0.25, 0.4])
-    delta = jnp.asarray([0.0, -0.3, 0.2, 0.4])
-    zeros = jnp.zeros_like(epsilon)
-
-    _, tangent = jax.jit(
-        lambda eps, tri: jax.jvp(_trapped_fraction, (eps, tri), (zeros, zeros))
-    )(epsilon, delta)
-
-    def zero_pullback(eps: jax.Array, tri: jax.Array) -> tuple[jax.Array, ...]:
-        _, pullback = jax.vjp(_trapped_fraction, eps, tri)
-        return pullback(zeros)
-
-    cotangents = jax.jit(zero_pullback)(epsilon, delta)
-
-    np.testing.assert_array_equal(tangent, zeros)
-    for cotangent in cotangents:
-        np.testing.assert_array_equal(cotangent, zeros)
-
-
-def test_trapped_fraction_derivatives_match_off_axis_and_finite_differences() -> None:
-    with jax.enable_x64(True):
-        epsilon = jnp.asarray([0.0, 0.08, 0.25, 0.4])
-        delta = jnp.asarray([0.0, -0.3, 0.2, 0.4])
-        # Only the axis entries vary in the first direction. The second stays
-        # on the physical geometry constraint epsilon[0] == 0.
-        eps_directions = jnp.asarray([[1.0, 0.0, 0.0, 0.0], [0.0, 0.1, -0.2, 0.3]])
-        tri_directions = jnp.asarray([[1.0, 0.0, 0.0, 0.0], [0.0, -0.2, 0.1, 0.2]])
-        cotangent = jnp.asarray([1.0, -0.3, 0.5, 0.8])
-
-        def pushforward(eps_dot: jax.Array, tri_dot: jax.Array) -> jax.Array:
-            return jax.jvp(_trapped_fraction, (epsilon, delta), (eps_dot, tri_dot))[1]
-
-        tangents = jax.jit(jax.vmap(pushforward))(eps_directions, tri_directions)
-        expected_tangent = jax.jvp(
-            _upstream_trapped_fraction,
-            (epsilon[1:], delta[1:]),
-            (eps_directions[1, 1:], tri_directions[1, 1:]),
-        )[1]
-
-        def pullback(eps: jax.Array, tri: jax.Array) -> tuple[jax.Array, ...]:
-            return jax.vjp(_trapped_fraction, eps, tri)[1](cotangent)
-
-        gradients = jax.jit(pullback)(epsilon, delta)
-        expected_gradients = jax.vjp(
-            _upstream_trapped_fraction, epsilon[1:], delta[1:]
-        )[1](cotangent[1:])
-
-        np.testing.assert_array_equal(tangents[0], jnp.zeros_like(epsilon))
-        np.testing.assert_array_equal(tangents[:, 0], 0.0)
-        np.testing.assert_allclose(
-            tangents[1, 1:], expected_tangent, rtol=1e-12, atol=1e-12
-        )
-        for gradient, expected in zip(gradients, expected_gradients, strict=True):
-            np.testing.assert_array_equal(gradient[0], 0.0)
-            np.testing.assert_allclose(gradient[1:], expected, rtol=1e-12, atol=1e-12)
-
-        for step in (1e-3, 1e-4, 1e-5):
-            plus = _trapped_fraction(
-                epsilon + step * eps_directions[1], delta + step * tri_directions[1]
-            )
-            minus = _trapped_fraction(
-                epsilon - step * eps_directions[1], delta - step * tri_directions[1]
-            )
-            finite_difference = (plus - minus) / (2.0 * step)
-            np.testing.assert_allclose(
-                tangents[1], finite_difference, rtol=1e-6, atol=1e-9
-            )
-            reverse_projection = sum(
-                jnp.vdot(gradient, direction[1])
-                for gradient, direction in zip(
-                    gradients, (eps_directions, tri_directions), strict=True
-                )
-            )
-            np.testing.assert_allclose(
-                reverse_projection,
-                jnp.vdot(cotangent, finite_difference),
-                rtol=1e-6,
-                atol=1e-9,
-            )
 
 
 def _upstream_redl_alpha(
@@ -243,66 +119,27 @@ def test_redl_alpha_retains_axis_collisionality_and_charge_derivatives() -> None
                 )
 
 
-def test_adaptive_pedestal_does_not_scale_pereverzev_coefficients() -> None:
-    geometry = SimpleNamespace(
-        rho_face_norm=jnp.asarray([0.0, 0.5, 1.0]),
-    )
-    runtime_params = SimpleNamespace(
-        pedestal_top_smoothing_width=jnp.asarray(0.0),
-        chi_max=jnp.asarray(100.0),
-        D_e_max=jnp.asarray(100.0),
-        V_e_min=jnp.asarray(-100.0),
-        V_e_max=jnp.asarray(100.0),
-    )
-    output = pedestal_model_output.PedestalModelOutput(
-        rho_norm_ped_top=jnp.asarray(0.5),
-        T_i_ped=jnp.asarray(1.0),
-        T_e_ped=jnp.asarray(1.0),
-        n_e_ped=jnp.asarray(1.0),
-        transport_multipliers=pedestal_model_output.TransportMultipliers(
-            chi_e_multiplier=jnp.asarray(0.25),
-            chi_i_multiplier=jnp.asarray(0.5),
-            D_e_multiplier=jnp.asarray(0.75),
-            v_e_multiplier=jnp.asarray(0.5),
-        ),
-    )
-    pereverzev = {
-        field: jnp.asarray([index, index + 1, index + 2], dtype=jnp.float32)
-        for index, field in enumerate(_PEREVERZEV_FIELDS, start=1)
+def test_eqdsk_sign_convention_coerces_empty_limiter_arrays_to_none() -> None:
+    empty = np.array([], dtype=float)
+    non_empty = np.array([1.0, 2.0], dtype=float)
+    base = {
+        "psi": np.zeros((2, 2)),
+        "psibdry": 1.0,
+        "psimag": 0.0,
+        "cplasma": 1.0e6,
+        "bcentre": 5.0,
+        "pprime": np.array([-1.0, -1.0]),
+        "ffprime": np.array([-1.0, -1.0]),
     }
-    transport = state.CoreTransport(
-        chi_face_ion=jnp.asarray([2.0, 4.0, 8.0]),
-        chi_face_el=jnp.asarray([3.0, 6.0, 9.0]),
-        d_face_el=jnp.asarray([4.0, 8.0, 12.0]),
-        v_face_el=jnp.asarray([-4.0, -8.0, -12.0]),
-        chi_face_ion_bohm=jnp.asarray([2.0, 4.0, 8.0]),
-        chi_face_el_bohm=jnp.asarray([3.0, 6.0, 9.0]),
-        d_face_el_itg=jnp.asarray([4.0, 8.0, 12.0]),
-        v_face_el_tem=jnp.asarray([-4.0, -8.0, -12.0]),
-        chi_neo_i=jnp.asarray([5.0, 10.0, 15.0]),
-        **pereverzev,
+
+    coerced = eqdsk_lib._enforce_torax_sign_convention(
+        {**base, "xlim": empty, "zlim": empty}
     )
+    assert coerced["xlim"] is None
+    assert coerced["zlim"] is None
 
-    modified = jax.jit(
-        lambda coefficients: output.modify_core_transport(
-            coefficients,
-            geometry,
-            runtime_params,
-        )
-    )(transport)
-
-    expected_modified = {
-        "chi_face_ion": [2.0, 4.0, 4.0],
-        "chi_face_el": [3.0, 6.0, 2.25],
-        "d_face_el": [4.0, 8.0, 9.0],
-        "v_face_el": [-4.0, -8.0, -6.0],
-        "chi_face_ion_bohm": [2.0, 4.0, 4.0],
-        "chi_face_el_bohm": [3.0, 6.0, 2.25],
-        "d_face_el_itg": [4.0, 8.0, 9.0],
-        "v_face_el_tem": [-4.0, -8.0, -6.0],
-        "chi_neo_i": [5.0, 10.0, 15.0],
-    }
-    for field, expected in expected_modified.items():
-        np.testing.assert_array_equal(getattr(modified, field), expected)
-    for field, expected in pereverzev.items():
-        np.testing.assert_array_equal(getattr(modified, field), expected)
+    preserved = eqdsk_lib._enforce_torax_sign_convention(
+        {**base, "xlim": non_empty, "zlim": non_empty}
+    )
+    np.testing.assert_array_equal(preserved["xlim"], non_empty)
+    np.testing.assert_array_equal(preserved["zlim"], non_empty)

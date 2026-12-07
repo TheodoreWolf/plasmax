@@ -26,27 +26,30 @@ task:
 
 torax:
   profile_conditions:
-    Ip: {0: 2.0e+6, 1500: 2.123e+7}
+    I_p: {0: 2.0e+6, 1500: 2.123e+7}
     T_i_right_bc: {0: 0.1, 1500: 0.4}
     T_e_right_bc: {0: 0.1, 1500: 0.16}
     n_e_right_bc: {0: 8.0e+18, 1500: 4.014e+19}
-  numerics:
+  time_step_calculator:
     t_final: 1500.0
   geometry:
-    geometry_type: eqdsk
+    model_name: eqdsk
     cocos: 7
     # Largest value (to 1e-4) at which TORAX closes every contour of all four
-    # FreeGSnke equilibria; the files remain unchanged.
+    # FreeGSnke equilibria; refining the 129x257 psi spline grid to 256 keeps
+    # the 5 MA contours closed in TORAX v2 without altering the files.
     last_surface_factor: 0.9852
-    geometry_configs:
-      0.0: {geometry_file: step_spp_001_ec_hd_ip020.eqdsk}
-      234.0: {geometry_file: step_spp_001_ec_hd_ip050.eqdsk}    # 5 MA
-      780.0: {geometry_file: step_spp_001_ec_hd_ip120.eqdsk}    # 12 MA
-      1500.0: {geometry_file: step_spp_001_ec_hd_ip212.eqdsk}
+    target_psi_grid_resolution: 256
+    geometry_file:
+      0.0: step_spp_001_ec_hd_ip020.eqdsk
+      234.0: step_spp_001_ec_hd_ip050.eqdsk    # 5 MA
+      780.0: step_spp_001_ec_hd_ip120.eqdsk    # 12 MA
+      1500.0: step_spp_001_ec_hd_ip212.eqdsk
   pedestal:
-    T_i_ped: {0: 0.5, 1500: 4.0}
-    T_e_ped: {0: 0.5, 1500: 5.0}
-    n_e_ped: {0: 1.0e+19, 1500: 6.0e+19}
+    structure_model:
+      T_i_top: {0: 0.5, 1500: 4.0}
+      T_e_top: {0: 0.5, 1500: 5.0}
+      n_e_top: {0: 1.0e+19, 1500: 6.0e+19}
 # Start at 20 MW. With Bohm-GyroBohm transport, holding the flat-top ECCD
 # power (150 MW) from the 2 MA reset drives q_min below 0.8 in about 30 s.
 actuators:

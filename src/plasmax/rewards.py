@@ -7,14 +7,11 @@ Custom reward callables own their full return value and are not transformed by
 the environment.
 """
 
-import dataclasses
 from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
-from torax._src.pedestal_model import (
-    pedestal_transition_state as pedestal_transition_state_lib,
-)
+from torax._src.pedestal_model import runtime_params as pedestal_runtime_params
 
 from plasmax.environment.core import EnvState
 
@@ -49,20 +46,6 @@ def _terminal_reward(score: jax.Array, termination_code: jax.Array) -> jax.Array
     terminal = jnp.where(half >= 0.0, log_magnitude, -log_magnitude)
     reward = jnp.where(termination_code == -1, positive, terminal)
     return jnp.where(_masked(termination_code), jnp.zeros_like(reward), reward)
-
-
-def _safe_barrier_state(next_state: EnvState, termination_code: jax.Array) -> EnvState:
-    """Keep q reductions and their VJPs defined on invalid vmapped lanes."""
-    core = dataclasses.replace(
-        next_state.plasma.core,
-        q_face=_valid_input(
-            next_state.plasma.core.q_face, termination_code, fallback=1.0
-        ),
-    )
-    sim = dataclasses.replace(next_state.plasma.sim, core_profiles=core)
-    return dataclasses.replace(
-        next_state, plasma=dataclasses.replace(next_state.plasma, sim=sim)
-    )
 
 
 def Q_fusion(
@@ -129,12 +112,18 @@ def W_thermal(
 
 
 def soft_barrier(
-    quantity: Quantity, limit: float, *, slope: float = 40.0, threshold: float = 0.9
+    quantity: Quantity,
+    limit: float,
+    *,
+    slope: float = 40.0,
+    threshold: float = 0.9,
+    invert: bool = False,
 ) -> RewardFn:
-    """Raw soft penalty enforcing ``quantity(next_state) <= limit``:
-    ~0 below ``threshold * limit``, increasingly negative above it. The ReLU
-    floor keeps the normalized quantity nonnegative without capping penalties
-    or their gradients for large violations.
+    """Raw soft penalty enforcing ``quantity(next_state) <= limit`` (or
+    ``1 / quantity(next_state) <= limit`` when ``invert=True``): ~0 below
+    ``threshold * limit``, increasingly negative above it. The ReLU floor keeps
+    the normalized quantity nonnegative without capping penalties or their
+    gradients for large violations.
     """
 
     def reward(
@@ -144,7 +133,13 @@ def soft_barrier(
         termination_code: jax.Array,
     ) -> jax.Array:
         del state, action
-        value = _valid_input(quantity(next_state), termination_code)
+        value = _valid_input(
+            quantity(next_state),
+            termination_code,
+            fallback=1.0 if invert else 0.0,
+        )
+        if invert:
+            value = _safe_inverse(value)
         x = jax.nn.relu(value / limit)
         return jax.nn.log_sigmoid(-slope * (x - threshold))
 
@@ -159,13 +154,10 @@ def _safe_inverse(value: jax.Array, epsilon: float = 1e-6) -> jax.Array:
 
 # Ramp-down stability barriers (PopDownGym-style log-sigmoid soft barriers on the
 # quantities that go unstable as the current is brought down).
-# Use the grid q minimum, as termination does; the fitted minimum can undershoot.
 _RAMPDOWN_BARRIERS: tuple[RewardFn, ...] = (
-    soft_barrier(lambda s: s.plasma.fgw_n_e_line_avg, 1.0),  # Greenwald fraction
+    soft_barrier(lambda s: s.plasma.f_GW_n_e_line_avg, 1.0),  # Greenwald fraction
     soft_barrier(lambda s: s.plasma.li3, 1.5),  # internal inductance
-    soft_barrier(
-        lambda s: _safe_inverse(jnp.min(s.plasma.core.q_face)), 1.0
-    ),  # q_min > 1
+    soft_barrier(lambda s: s.plasma.q_min, 1.0, invert=True),  # q_min > 1
     soft_barrier(lambda s: s.plasma.beta_N, 3.0),  # beta limit
 )
 
@@ -176,28 +168,24 @@ def rampdown(
     next_state: EnvState,
     termination_code: jax.Array,
 ) -> jax.Array:
-    """Keep the plasma inside stability limits while Ip is ramped down.
+    """Keep the plasma inside stability limits while I_p is ramped down.
 
     Unlike PopDownGym — where the agent *controls* the current and the reward
-    includes an ``ip_reward`` term for driving Ip toward zero — here Ip is
-    prescribed by ``profile_conditions.Ip`` (a fixed schedule), not an actuator.
+    includes an ``ip_reward`` term for driving I_p toward zero — here I_p is
+    prescribed by ``profile_conditions.I_p`` (a fixed schedule), not an actuator.
     So there is no current-progress term to reward: the agent can only steer the
     heating/fuelling actuators to hold the plasma safe (Greenwald / li / q_min /
     beta_N barriers) as the current is brought down externally. The physical
     score sums log-sigmoid barriers and is near zero inside every limit. Its
     positive reward is near one; termination returns the logarithm of it.
     """
-    next_state = _safe_barrier_state(next_state, termination_code)
     args = (state, action, next_state, termination_code)
     return _terminal_reward(sum(b(*args) for b in _RAMPDOWN_BARRIERS), termination_code)
 
 
 _RAMPUP_LH_BARRIERS: tuple[RewardFn, ...] = (
-    soft_barrier(lambda s: s.plasma.fgw_n_e_line_avg, 1.0),  # Greenwald fraction < 1
-    soft_barrier(
-        lambda s: _safe_inverse(jnp.min(s.plasma.core.q_face)),
-        1.0 / 1.6,
-    ),  # q_min > ~1.6
+    soft_barrier(lambda s: s.plasma.f_GW_n_e_line_avg, 1.0),  # Greenwald fraction < 1
+    soft_barrier(lambda s: s.plasma.q_min, 1.0 / 1.6, invert=True),  # q_min > ~1.6
 )
 
 
@@ -211,10 +199,10 @@ def lh_transition(
 ) -> jax.Array:
     """Stable ramp-up ending in a clean, sustained H-mode.
 
-    ITER's L–H transition is timed at/after Ip flat-top, not throughout the
+    ITER's L–H transition is timed at/after I_p flat-top, not throughout the
     ramp, so this does NOT reward crossing early:
 
-    * ReLU P_SOL/P_LH shaping, time-weighted ``(t/t_final)**2`` — an early
+    * ReLU P_SOL/P_LH_martin shaping, time-weighted ``(t/t_final)**2`` — an early
       crossing contributes almost nothing; the reward for being above
       threshold only matters near the end of the ramp. Positive ratios remain
       uncapped so their gradients persist above the L–H threshold.
@@ -229,14 +217,13 @@ def lh_transition(
     main tuning knob: too high and the agent never approaches the margin; too
     low and it dithers.
     """
-    next_state = _safe_barrier_state(next_state, termination_code)
     args = (state, action, next_state, termination_code)
     mode = next_state.plasma.mode
-    Mode = pedestal_transition_state_lib.ConfinementMode
+    Mode = pedestal_runtime_params.ConfinementMode
     t_frac = _valid_input(next_state.plasma.t, termination_code) / t_final
 
     p_sol = _valid_input(next_state.plasma.P_SOL_total, termination_code)
-    p_lh = _valid_input(next_state.plasma.P_LH, termination_code, fallback=1.0)
+    p_lh = _valid_input(next_state.plasma.P_LH_martin, termination_code, fallback=1.0)
     ratio = jax.nn.relu(p_sol / p_lh)
     h_bonus = jnp.where(mode == Mode.H_MODE, 1.0, 0.0)
     back = jnp.where(mode == Mode.TRANSITIONING_TO_L_MODE, 1.0, 0.0)
@@ -262,13 +249,11 @@ def _step_li3_limit(state: EnvState) -> jax.Array:
 # rampdown barriers (beta_N < 3, li3 < 1.5, q_min > 1) would penalize STEP's
 # nominal beta_N ~4 on every step while never binding where STEP's limits do.
 _NONINDUCTIVE_RAMP_BARRIERS: tuple[RewardFn, ...] = (
-    soft_barrier(lambda s: s.plasma.fgw_n_e_line_avg, 1.1),  # STEP Greenwald limit
+    soft_barrier(lambda s: s.plasma.f_GW_n_e_line_avg, 1.1),  # STEP Greenwald limit
     soft_barrier(
         lambda s: s.plasma.li3 / _step_li3_limit(s), 1.0
     ),  # internal inductance
-    soft_barrier(
-        lambda s: _safe_inverse(jnp.min(s.plasma.core.q_face)), 0.5
-    ),  # q_min > 2
+    soft_barrier(lambda s: s.plasma.q_min, 0.5, invert=True),  # q_min > 2
 )
 
 
@@ -280,20 +265,19 @@ def noninductive_ramp(
     *,
     ip_reference: tuple[tuple[float, ...], tuple[float, ...]],
 ) -> jax.Array:
-    """Track a reference Ip schedule that only current drive can deliver.
+    """Track a reference I_p schedule that only current drive can deliver.
 
-    With a zero LCFS loop voltage, Ip is an outcome of the ECCD and bootstrap
+    With a zero LCFS loop voltage, I_p is an outcome of the ECCD and bootstrap
     currents rather than a prescribed boundary condition, so unlike
     ``rampdown`` this rewards current progress. ``ip_reference`` is the
-    ``(times, values)`` schedule of ``profile_conditions.Ip``, bound by the
+    ``(times, values)`` schedule of ``profile_conditions.I_p``, bound by the
     factory; the score is the tracking error relative to the schedule's peak,
     plus STEP's ramp stability barriers.
     """
-    next_state = _safe_barrier_state(next_state, termination_code)
     args = (state, action, next_state, termination_code)
     times, values = (jnp.asarray(points) for points in ip_reference)
     t = _valid_input(next_state.plasma.t, termination_code)
-    ip = _valid_input(next_state.plasma.Ip, termination_code)
+    ip = _valid_input(next_state.plasma.I_p, termination_code)
     error = jnp.abs(ip - jnp.interp(t, times, values)) / jnp.max(values)
     score = -10.0 * error + sum(b(*args) for b in _NONINDUCTIVE_RAMP_BARRIERS)
     return _terminal_reward(score, termination_code)

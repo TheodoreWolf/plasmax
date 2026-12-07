@@ -279,15 +279,18 @@ def _provenance() -> dict[str, Any]:
 def _environment_metadata(env: Any) -> dict[str, Any]:
     cfg = env.plasmax_config
     torax = cfg.torax
-    initial_time = float(torax.numerics.t_initial)
+    initial_time = float(torax.time_step_calculator.t_initial)
     return {
         "wrapper": "PhysicsRandomizationWrapper",
         "action_policy": "hold initial prev_action; restore after boundary reset",
         "timed_work": "initialization and scan of full control transitions plus resets",
         "throughput_numerator": "completed physical control intervals",
-        "control_interval_s": float(torax.numerics.fixed_dt.get_value(initial_time)),
+        "control_interval_s": float(
+            torax.time_step_calculator.dt.get_value(initial_time)
+        ),
         "control_interval_reference_time_s": initial_time,
         "torax_numerics": torax.numerics.model_dump(),
+        "torax_time_step_calculator": torax.time_step_calculator.model_dump(),
         "torax_solver": torax.solver.model_dump(),
         "torax_transport": torax.transport.model_dump(),
         "stepping": cfg.stepping.model_dump(),

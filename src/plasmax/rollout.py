@@ -9,9 +9,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from envelope import AutoResetWrapper, PooledInitVmapWrapper, WrappedState, Wrapper
+from torax._src.orchestration.sim_error import SimError
 from torax._src.output_tools import output
-from torax._src.state import SimError
-from torax._src.torax_pydantic import model_config
+from torax._src.torax_pydantic import config as torax_config_lib
 
 from plasmax.wrappers import unwrap_to_env_state
 
@@ -69,7 +69,15 @@ class TrajectoryStep(NamedTuple):
 # dominate the stacked trajectory. Nulling them in the *emitted* copy cuts the
 # eval buffer ~4-5x (34 -> 7 KB/step/seed). The scan carry keeps the full state.
 _LEAN_DROP_SIM_FIELDS = ("geometry", "core_transport", "core_sources", "edge_outputs")
-_LEAN_KEEP_PROFILE_FIELDS = frozenset({"T_e", "T_i", "n_e", "q_face"})
+_LEAN_KEEP_KINETIC_FIELDS = frozenset({"T_e", "T_i", "n_e"})
+_LEAN_KEEP_FLUX_FIELDS = frozenset({"q_face"})
+
+
+def _null_other_fields(obj: Any, keep: frozenset[str]) -> Any:
+    return dataclasses.replace(
+        obj,
+        **{f.name: None for f in dataclasses.fields(obj) if f.name not in keep},
+    )
 
 
 def _strip_state(state: Any) -> Any:
@@ -85,12 +93,9 @@ def _strip_state(state: Any) -> Any:
     es = state
     cp = es.plasma.core
     lean_cp = dataclasses.replace(
-        cp,
-        **{
-            f.name: None
-            for f in dataclasses.fields(cp)
-            if f.name not in _LEAN_KEEP_PROFILE_FIELDS
-        },
+        _null_other_fields(cp, frozenset({"kinetic", "poloidal_flux"})),
+        kinetic=_null_other_fields(cp.kinetic, _LEAN_KEEP_KINETIC_FIELDS),
+        poloidal_flux=_null_other_fields(cp.poloidal_flux, _LEAN_KEEP_FLUX_FIELDS),
     )
     lean_sim = dataclasses.replace(
         es.plasma.sim,
@@ -326,7 +331,7 @@ def make_collect_callback(num_steps: int, n_seeds: int = 1) -> Callable:
 
 def trajectories_to_state_history(
     traj: TrajectoryStep,
-    config: model_config.ToraxConfig,
+    config: torax_config_lib.ToraxConfig,
     seed_idx: int = 0,
 ) -> output.StateHistory:
     """Convert valid full TORAX states, including the terminal state.
@@ -338,7 +343,11 @@ def trajectories_to_state_history(
     valid = np.asarray(traj.valid, dtype=bool)
 
     sim_state = env_state.plasma.sim
-    if sim_state.geometry is None or sim_state.core_profiles.psi is None:
+    if (
+        sim_state.geometry is None
+        or sim_state.core_profiles.poloidal_flux is None
+        or sim_state.core_profiles.poloidal_flux.psi is None
+    ):
         raise ValueError(
             "state-history conversion requires a full trajectory; collect with "
             "lean=False"
@@ -353,14 +362,8 @@ def trajectories_to_state_history(
     if valid_indices.size == 0:
         raise ValueError("trajectory contains no valid TORAX transitions")
 
-    stacked_sim_state = env_state.plasma.sim
-    stacked_ppo = env_state.plasma.post
-    sim_states = [
-        jax.tree_util.tree_map(lambda x, i=i: np.asarray(x[i]), stacked_sim_state)
-        for i in valid_indices
-    ]
-    ppos = tuple(
-        jax.tree_util.tree_map(lambda x, i=i: np.asarray(x[i]), stacked_ppo)
-        for i in valid_indices
+    sim_states = jax.tree_util.tree_map(
+        lambda x: x[valid_indices], env_state.plasma.sim
     )
+    ppos = jax.tree_util.tree_map(lambda x: x[valid_indices], env_state.plasma.post)
     return output.StateHistory(sim_states, ppos, SimError.NO_ERROR, config)

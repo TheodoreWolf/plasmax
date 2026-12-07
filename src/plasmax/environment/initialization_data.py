@@ -119,9 +119,9 @@ class ToraxInitialization(_Model):
     def profile_conditions(self) -> dict[str, Any]:
         """Complete profile leaves, inserted only after task layer composition."""
         result: dict[str, Any] = {
-            "normalize_n_e_to_nbar": False,
-            "n_e_nbar_is_fGW": False,
-            "initial_psi_mode": "profile_conditions",
+            "normalize_n_e": False,
+            "n_e_bar_is_f_GW": False,
+            "psi_source": "profile_conditions",
         }
         for name, field in (
             ("T_i", "T_i_keV"),

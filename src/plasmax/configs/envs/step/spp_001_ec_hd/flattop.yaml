@@ -34,11 +34,11 @@ task:
 torax:
   # Explicit current and edge values from OpenSTEP, rounded to four figures.
   profile_conditions:
-    Ip: 2.123e+07
+    I_p: 2.123e+07
     T_i_right_bc: 0.4
     T_e_right_bc: 0.16
     n_e_right_bc: 4.014e+19
-  numerics:
+  time_step_calculator:
     t_final: 400.0
   geometry:
     imas_filepath: STEP_SPP_001_ECHD_ftop.nc

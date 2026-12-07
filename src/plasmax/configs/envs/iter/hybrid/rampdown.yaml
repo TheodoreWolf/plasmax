@@ -19,17 +19,17 @@ task:
 
 torax:
   profile_conditions:
-    Ip: {0: 10.5e+6, 60: 1.0e+6}  # [A]
+    I_p: {0: 10.5e+6, 60: 1.0e+6}  # [A]
     T_i_right_bc: {0: 0.2, 60: 0.1}  # edge T_i BC [keV]
     T_e_right_bc: {0: 0.2, 60: 0.1}
     n_e_right_bc: {0: 2.5e+19, 60: 1.0e+19}
-  numerics:
+  time_step_calculator:
     t_final: 60.0                # ramp-down only [s] → 600 steps
   geometry:
-    geometry_configs:
-      0.0: {geometry_file: iter_hybrid_ip105.eqdsk}
-      37.9: {geometry_file: iter_hybrid_ip045.eqdsk}   # Ip crosses 4.5 MA
-      47.4: {geometry_file: iter_hybrid_ip030.eqdsk}   # Ip crosses 3 MA
+    geometry_file:
+      0.0: iter_hybrid_ip105.eqdsk
+      37.9: iter_hybrid_ip045.eqdsk   # I_p crosses 4.5 MA
+      47.4: iter_hybrid_ip030.eqdsk   # I_p crosses 3 MA
   sources:
     generic_current:
       # Drops from the hybrid flat-top fraction back to the low-Ip value.

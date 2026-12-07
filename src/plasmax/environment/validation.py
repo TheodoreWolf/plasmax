@@ -5,7 +5,13 @@ from typing import Any
 
 import numpy as np
 from torax._src.config import build_runtime_params
-from torax._src.torax_pydantic import interpolated_param_1d, model_config
+from torax._src.torax_pydantic import (
+    config as torax_config_lib,
+)
+from torax._src.torax_pydantic import (
+    interpolated_param_1d,
+    interpolated_param_2d,
+)
 
 from plasmax.control import _FIELD_TO_PATH
 from plasmax.environment.schema import PhysicsRandomizationSpec
@@ -35,19 +41,9 @@ def _duplicates(names: Sequence[str]) -> list[str]:
     return duplicates
 
 
-def config_n_rho(cfg: model_config.ToraxConfig) -> int:
-    """n_rho of a TORAX config's geometry.
-
-    ``geometry_configs`` is either a single ``GeometryConfig`` (with ``.config``)
-    or a time-keyed ``dict`` of them when geometry is interpolated in time
-    (e.g. per-Ip equilibria through a ramp). Time-keyed geometries share one
-    mesh — TORAX enforces equal meshes across the dict — so n_rho is read from
-    any slice, matching TORAX's own ``Geometry.get_face_centers`` handling.
-    """
-    geometry_configs = cfg.geometry.geometry_configs
-    if isinstance(geometry_configs, dict):
-        return next(iter(geometry_configs.values())).config.n_rho
-    return geometry_configs.config.n_rho
+def config_n_rho(cfg: torax_config_lib.ToraxConfig) -> int:
+    """n_rho of a TORAX config's geometry."""
+    return cfg.geometry.get_grid().nx
 
 
 def validate_actuator_specs(
@@ -165,9 +161,26 @@ def validate_physics_randomization(
                     "schedule with a zero t=0 nominal value and cannot be scaled."
                 )
             continue
+        if isinstance(node, interpolated_param_2d.TimeVaryingArray):
+            if not all(
+                np.all(np.asarray(values) == np.asarray(values)[0])
+                for _, values in node.value.values()
+            ):
+                raise ValueError(
+                    f"physics_randomization path {path!r} targets a spatially "
+                    "varying TimeVaryingArray; only scalar or spatially uniform "
+                    "parameters are supported."
+                )
+            if len(node.value) > 1 and float(node.get_value(0.0)[0]) == 0.0:
+                raise ValueError(
+                    f"physics_randomization path {path!r} is a time-varying "
+                    "schedule with a zero t=0 nominal value and cannot be scaled."
+                )
+            continue
         node_array = np.asarray(node)
         if node_array.shape or not np.issubdtype(node_array.dtype, np.floating):
             raise ValueError(
                 f"physics_randomization path {path!r} must target a floating-point "
-                f"scalar or TimeVaryingScalar, got {type(node).__name__}."
+                "scalar, TimeVaryingScalar, or spatially uniform TimeVaryingArray, "
+                f"got {type(node).__name__}."
             )

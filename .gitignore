@@ -16,6 +16,7 @@ logs/
 output/
 outputs/
 plots/
+wandb/
 # Generated benchmark artifacts; not the tracked src/plasmax/configs/data/
 /data/
 .claude/

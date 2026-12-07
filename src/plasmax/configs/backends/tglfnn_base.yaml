@@ -5,23 +5,44 @@
 # is internal and is not a backend registry entry.
 
 physics_randomization:
-  transport_model.collisionality_multiplier: {relative: [0.8, 1.2]}
-  transport_model.chi_i_inner: {relative: [0.9, 1.1]}
-  transport_model.chi_e_inner: {relative: [0.9, 1.1]}
-  transport_model.D_e_inner: {relative: [0.9, 1.1]}
-  transport_model.chi_i_outer: {relative: [0.9, 1.1]}
-  transport_model.chi_e_outer: {relative: [0.9, 1.1]}
-  transport_model.D_e_outer: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.tglfnn_ukaea.collisionality_multiplier: {relative: [0.8, 1.2]}
+  transport_model.core_transport_models.inner_patch.chi_i: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.inner_patch.chi_e: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.inner_patch.D_e: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.outer_patch.chi_i: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.outer_patch.chi_e: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.outer_patch.D_e: {relative: [0.9, 1.1]}
 
 torax:
   transport:
-    model_name: tglfnn-ukaea
-    # Rotation/momentum transport is not modelled in these scenarios.
-    use_rotation: false
-    rotation_multiplier: 1.0
-    collisionality_multiplier: 1.0
-    DV_effective: true
-    An_min: 0.05
+    core_transport_models:
+      tglfnn_ukaea:
+        model_name: tglfnn_ukaea
+        # Rotation/momentum transport is not modelled in these scenarios.
+        use_rotation: false
+        rotation_multiplier: 1.0
+        collisionality_multiplier: 1.0
+        DV_effective: true
+        An_min: 0.05
+        rho_min: 0.2
+        rho_max: 0.9
+      # Inner-core surrogate OOD guard and outer L-mode shoulder patch. The inner
+      # patch is not a sawtooth crash/redistribution model.
+      inner_patch:
+        model_name: prescribed
+        chi_i: 1.0
+        chi_e: 1.0
+        D_e: 0.25
+        V_e: 0.0
+        rho_max: 0.2
+      outer_patch:
+        model_name: prescribed
+        chi_i: 2.0
+        chi_e: 2.0
+        D_e: 0.1
+        V_e: 0.0
+        rho_min: 0.9
+        rho_max: 1.0
 
     # Hard bounds for out-of-distribution NN predictions.
     chi_min: 0.05
@@ -31,24 +52,9 @@ torax:
     V_e_min: -10.0
     V_e_max: 10.0
     smoothing_width: 0.1
-
-    # Inner-core surrogate OOD guard and outer L-mode shoulder patch. The inner
-    # patch is not a sawtooth crash/redistribution model.
-    apply_inner_patch: true
-    chi_i_inner: 1.0
-    chi_e_inner: 1.0
-    D_e_inner: 0.25
-    V_e_inner: 0.0
-    rho_inner: 0.2
-    apply_outer_patch: true
-    chi_i_outer: 2.0
-    chi_e_outer: 2.0
-    D_e_outer: 0.1
-    V_e_outer: 0.0
-    rho_outer: 0.9
   solver:
-    use_predictor_corrector: true
-    n_corrector_steps: 10
+    use_fixed_point: true
+    n_fixed_point_iterations: 10
     chi_pereverzev: 30
     D_pereverzev: 15
     use_pereverzev: true

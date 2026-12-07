@@ -181,6 +181,9 @@ class Config:
     checkpoint_dir: str | None = None
     # Save inference policies and upload them as a W&B model artifact.
     save_policy: bool = True
+    # Also save the policy at every evaluation, including the initial one.
+    # Single-seed only.
+    save_eval_policies: bool = False
 
 
 def _fmt_steps(n: int) -> str:
@@ -351,6 +354,8 @@ def _train_single(cfg: Config, env, algo):
             dt=cfg.env.dt,
             **evaluator_options,
         )
+    if cfg.save_eval_policies:
+        eval_cb = _with_policy_snapshot(eval_cb)
     algo = algo.with_eval_callback(eval_cb)
 
     rng = jax.random.PRNGKey(cfg.seed)
@@ -376,6 +381,41 @@ def _train_single(cfg: Config, env, algo):
     return ts, results, metrics
 
 
+def _with_policy_snapshot(callback):
+    """Also return the inference state; Rejax stacks it like the evaluation."""
+
+    def wrapped(algo, ts, rng, train_metrics):
+        snapshot = (ts.actor_ts.params, ts.obs_rms_state, ts.global_step)
+        return callback(algo, ts, rng, train_metrics), snapshot
+
+    return wrapped
+
+
+def _save_eval_policies(algo, ts, results, snapshots, cfg, run_name):
+    """Export the policy at every evaluation in the final policy's format."""
+    params, obs_rms_state, steps = snapshots
+    paths = ()
+    for i in range(len(steps)):
+        actor_params, rms, evaluation = jax.tree.map(
+            lambda x, i=i: x[i], (params, obs_rms_state, results)
+        )
+        state = ts.replace(
+            actor_ts=ts.actor_ts.replace(params=actor_params),
+            obs_rms_state=rms,
+            global_step=steps[i],
+        )
+        paths += save_run_policies(
+            algo,
+            state,
+            cfg,
+            f"{run_name}-eval{i:02d}",
+            batched=False,
+            results=evaluation,
+            metrics={"parent_run_name": run_name, "eval_index": i},
+        )
+    return paths
+
+
 def _run_single(cfg: Config, run_name: str) -> None:
     wandb.init(
         project=cfg.wandb.project,
@@ -393,6 +433,8 @@ def _run_single(cfg: Config, run_name: str) -> None:
     algo = _build_algo(cfg, env)
 
     ts, results, metrics = _train_single(cfg, env, algo)
+    if cfg.save_eval_policies:
+        results, snapshots = results
     if cfg.save_policy:
         paths = save_run_policies(
             algo,
@@ -403,6 +445,8 @@ def _run_single(cfg: Config, run_name: str) -> None:
             results=results,
             metrics=metrics,
         )
+        if cfg.save_eval_policies:
+            paths += _save_eval_policies(algo, ts, results, snapshots, cfg, run_name)
         artifact = wandb.Artifact(run_name, type="model")
         for path in paths:
             artifact.add_file(str(path))
@@ -542,6 +586,8 @@ def _run_vmap(cfg: Config, run_name: str) -> None:
 
 def main(cfg: Config) -> None:
     validate_seeds(cfg.env.backend, cfg.num_seeds)
+    if cfg.save_eval_policies and (cfg.num_seeds > 1 or not cfg.save_policy):
+        raise ValueError("save_eval_policies requires num_seeds=1 and save_policy")
     run_name = cfg.run_name or _run_name(cfg)
     if cfg.num_seeds > 1:
         _run_vmap(cfg, run_name)

@@ -76,7 +76,7 @@ Termination codes (`info.termination_code`):
 |---|---|
 | `-1` | No termination (normal transition, `init`, or `reset`) |
 | `1` | Safety-factor disruption (`min(q_face) < q_min_threshold`, default `0.8`) |
-| `2` | Greenwald density limit exceeded (`fgw_n_e_{line_avg,volume_avg} > greenwald_threshold`, default `1.1`) |
+| `2` | Greenwald density limit exceeded (`f_GW_n_e_{line_avg,volume_avg} > greenwald_threshold`, default `1.1`) |
 | `3` | Solver failure (nonlinear solve failed to converge, invalid `dt`, or internal substep budget exhausted) |
 | `4` | Invalid / non-finite state or observation (candidate transition is rejected and the previous valid `EnvState` and observation are retained) |
 

@@ -136,7 +136,7 @@ class WorldModelEnvContractTest:
         np.testing.assert_array_equal(self.env.action_space.low, _ACT_LOW)
         np.testing.assert_array_equal(self.env.action_space.high, _ACT_HIGH)
         assert [spec.name for spec in self.env.actuator_specs] == [
-            "Ip",
+            "I_p",
             "Elon",
             "Up.Tri",
             "Lo.Tri",
@@ -487,7 +487,7 @@ class KstarLoaderTest:
             )
             np.testing.assert_array_equal(delay.hold_prob[layout.slice_of(target)], 0.0)
         np.testing.assert_allclose(
-            noise.noise_scale[layout.slice_of("Ip")], 0.01, rtol=1e-7, atol=0.0
+            noise.noise_scale[layout.slice_of("I_p")], 0.01, rtol=1e-7, atol=0.0
         )
         np.testing.assert_allclose(
             noise.noise_scale[layout.slice_of("betap")], 0.10, rtol=1e-7, atol=0.0
@@ -654,7 +654,7 @@ class WorldModelWrappersTest:
             WorldModelEnv.from_bundle(
                 bundle,
                 physics_randomization={
-                    "inputs.Ip_MA": PhysicsRandomizationSpec(relative=(0.9, 1.1))
+                    "inputs.I_p_MA": PhysicsRandomizationSpec(relative=(0.9, 1.1))
                 },
             )
         with pytest.raises(ValueError, match="out of range"):
@@ -682,7 +682,7 @@ class WorldModelWrappersTest:
             ObsFilterConfig(
                 profiles=[],
                 scalars=[
-                    "Ip",
+                    "I_p",
                     "betap",
                     "q95",
                     "li",

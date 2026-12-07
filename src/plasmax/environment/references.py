@@ -111,14 +111,14 @@ def load_reference_manifest(path: str | Path | None = None) -> ReferenceManifest
 
 _TIME_ZERO_PROFILE_FIELDS = frozenset(
     {
-        "Ip",
+        "I_p",
         "T_i",
         "T_i_right_bc",
         "T_e",
         "T_e_right_bc",
         "n_e",
         "n_e_right_bc",
-        "nbar",
+        "n_e_bar",
         "psi",
         "v_loop_lcfs",
     }

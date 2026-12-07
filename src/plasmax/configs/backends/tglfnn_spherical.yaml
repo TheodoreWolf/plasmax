@@ -8,6 +8,8 @@ extends: tglfnn_base.yaml
 
 torax:
   transport:
-    machine: step
+    core_transport_models:
+      tglfnn_ukaea:
+        machine: step
   solver:
     solver_type: linear

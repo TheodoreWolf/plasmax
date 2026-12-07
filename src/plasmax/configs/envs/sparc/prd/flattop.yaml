@@ -8,11 +8,11 @@ task:
   reward: P_diff
 torax:
   profile_conditions:
-    Ip: 8.7e+6                    # constant (scalar, not time-keyed)
+    I_p: 8.7e+6                   # constant (scalar, not time-keyed)
     T_i_right_bc: 0.5676
     T_e_right_bc: 0.2661
     n_e_right_bc: 8.436e+19
-  numerics:
+  time_step_calculator:
     t_final: 15.0
   geometry:
     geometry_file: references/sparc_prd_freegs_20221013.eqdsk

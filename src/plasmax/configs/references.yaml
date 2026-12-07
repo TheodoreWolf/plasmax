@@ -30,7 +30,7 @@ references:
       - Psi is shifted by the released magnetic-axis value before interpolation.
       - The equilibrium is explicitly converted from IMAS DD3 COCOS 17 to a deterministic COCOS-7 GEQDSK.
       - The 450 s state is selected because q_min=0.9655; the 415 s state has q_min approximately 0.73.
-    profile_sha256: 8c6b8004f8c7cdd2195875f928c83d9697e0402f304b3195ce787a8e9f50212b
+    profile_sha256: ea9592fdf3a7d2abe532f4d715d575bcc37c4127de5af922e4d54adb5a1f95c9
     artifacts:
       data/references/iter_baseline_450s_profiles_25.csv: 2447bf4a5e773a4df9cccf4cd2128b9cff2626f7bfa3dca8f7c84fbe070fb7b2
       data/references/iter_baseline_450s.eqdsk: 4b37fc63cdcabadc9557acd2eb81ee5d018c3b04722f8ea767ca06f13e8ea800
@@ -120,7 +120,7 @@ references:
       grid: TORAX profile endpoints with geometry-derived psi
       notes:
       - Cold anchor is a physical L-mode startup template, not a backend-relaxed stationary state.
-    profile_sha256: 9d293807858cbbbf652fd9582db7baded2378c08ceb7c36af9326c75bc4978e4
+    profile_sha256: 44984238bf3f4038e1acbd7ef97cbad185ee1b82b2aaee63ca63fee3b36fb24b
     locked_paths:
     - initialization
     - actuators
@@ -149,15 +149,15 @@ references:
       notes:
       - Upstream profiles, composition, pedestal targets, current fraction, source totals, and schedules are locked.
       - Controller dynamics retain the prescribed pedestal targets but enforce them through adaptive transport rather than hidden sources/sinks.
-    profile_sha256: f3df48ee6b7cadd08362931593fbeee3cfa8a2eec874a4aff78547a1ace5d031
+    profile_sha256: d983590f76bc92740fec886aa8fa76a42429d86fc6b886004e1309db21c6aa27
     locked_paths:
     - initialization
     - torax.plasma_composition
-    - torax.pedestal.T_i_ped
-    - torax.pedestal.T_e_ped
-    - torax.pedestal.n_e_ped
-    - torax.pedestal.n_e_ped_is_fGW
-    - torax.pedestal.rho_norm_ped_top
+    - torax.pedestal.structure_model.T_i_top
+    - torax.pedestal.structure_model.T_e_top
+    - torax.pedestal.structure_model.n_e_top
+    - torax.pedestal.structure_model.n_e_top_is_f_GW
+    - torax.pedestal.structure_model.rho_norm_top
     - torax.sources.generic_current
     - torax.sources.generic_particle
     - torax.sources.gas_puff
@@ -205,15 +205,15 @@ references:
       notes:
       - The upstream current, pedestal targets, source and geometry schedules are retained; the common ITER cold state uses 6-to-0.1 keV and f_GW=0.30.
       - Controller dynamics retain the prescribed pedestal targets but enforce them through adaptive transport rather than hidden sources/sinks.
-    profile_sha256: 0f8602b5601132a57e2e6507087b69139cdeb13d958a24671472ac2f8e63699e
+    profile_sha256: 928bd09899fdafa02936ae0cbe8760bef6c4b9fc0f167c803c4e0d2af4a910df
     locked_paths:
     - initialization
     - torax.sources
-    - torax.pedestal.T_i_ped
-    - torax.pedestal.T_e_ped
-    - torax.pedestal.n_e_ped
-    - torax.pedestal.n_e_ped_is_fGW
-    - torax.pedestal.rho_norm_ped_top
+    - torax.pedestal.structure_model.T_i_top
+    - torax.pedestal.structure_model.T_e_top
+    - torax.pedestal.structure_model.n_e_top
+    - torax.pedestal.structure_model.n_e_top_is_f_GW
+    - torax.pedestal.structure_model.rho_norm_top
     - actuators
     targets:
       Ip_A: 3.0e+6
@@ -253,7 +253,7 @@ references:
       - Curves are illustrative; the stored CSV and generated overlay are the inspection record.
       - Psi is reconstructed from digitized q by integrating rho/q and normalized to the local 9 MA equilibrium edge flux.
       - Electron density is reduced uniformly by 5e18 m^-3 from the rounded digitized profile to increase the initial Greenwald margin.
-    profile_sha256: ff356d70b3c2b69ae706035461223cf724396e4f028d9b85e7f6b0bf8b74356a
+    profile_sha256: da17205716d0085a8cd65940025b7e2efddbfd61f2e47faec7e883e367fdb25d
     artifacts:
       data/references/iter_advanced_slide25_profiles_25.csv: 926b24067bf00fd98e6197f0585a75819b1435535cd0f13608080c1c2f6e4484
     locked_paths:
@@ -310,7 +310,7 @@ references:
       grid: TORAX profile endpoints with geometry-derived psi
       notes:
       - Cold anchor is a physical L-mode startup template, not a stationary state.
-    profile_sha256: 930038110c21f1a73e21bdde73f6a7b7268dd3630688f2c53df484e9300476a2
+    profile_sha256: 845347dadd6e1a74eb3afb2cafbac56a04ff6bf514a0151dd01f367a0489103f
     locked_paths:
     - initialization
     - actuators
@@ -348,7 +348,7 @@ references:
       - Poloidal flux in Wb/radian is multiplied by 2pi for TORAX profile_conditions.
       - The released GEQDSK is used without modification.
       - TORAX uses last_surface_factor=0.9725, the largest value passing a 1e-4 deterministic contour sweep; this excludes non-closed edge contours without modifying the released GEQDSK.
-    profile_sha256: a4e08176ec6490a3f6c1e1a95065688d9799818410198d4248b2b049c6395e88
+    profile_sha256: d3763b5c97eb1bd6de37ba19093a18d540cfc0b6b7904c0fa287bb16cdf4516d
     artifacts:
       data/references/sparc_prd_transp_20221013.txt: 1637755cada719c96b1a75eec1b697aee39805274114ab2180803268f2992db9
       data/references/sparc_prd_freegs_20221013.eqdsk: 6299e73a1ba1f2b8a1bb6d5e0dfa35f424ec09eebe153c96ea7779420eee85c6
@@ -394,7 +394,7 @@ references:
       grid: TORAX profile endpoints with geometry-derived psi
       notes:
       - Cold anchor is a 1 MA limited L-mode template, not a backend-relaxed state.
-    profile_sha256: 19bc8f9f3c71d5c06fe94b2034ec7d2d17b474c2cf380b9a4c93e11f461d8614
+    profile_sha256: e47df73abd2d55e3a692992e7b0c05325577657c0e73f8a9a190df0facf7774b
     locked_paths:
     - initialization
     - actuators
@@ -435,7 +435,7 @@ references:
       - The pointwise median is the reset profile; the 10-90% curves are retained as its digitization envelope.
       - The generated overlay is the visual inspection record.
       - Figure 16 contains kinetic profiles but no q curve; psi therefore comes from the chosen 5.7 MA FreeGS geometry, whose q95 is 3.20 and is consistent with the published Uckan q-star=3 operating point.
-    profile_sha256: 601c7d7cbaf3316e09ba072c55cf7885c3a0e1a9999c84e608da84b0448f5374
+    profile_sha256: bc0550c2297a861ff445208248c47de56b3d69a9ad1d36dee1487d8f987beb83
     artifacts:
       data/references/sparc_h8_figure16_profiles_25.csv: 815ceffa2b88b29bf07b1cfee29c376d45fc7234aa678f713d2d61b7e2666ac0
     locked_paths:
@@ -480,7 +480,7 @@ references:
       grid: TORAX profile endpoints with geometry-derived psi
       notes:
       - Cold anchor is a 1 MA limited L-mode template, not a backend-relaxed state.
-    profile_sha256: 0a78370a57fdef0a2ca1b8e2ae4482638eef283ead328b8d9ba7d8e971f078e5
+    profile_sha256: e215177bd3e045e7421b235a4d315f4b44880b23cd1a4c3e94d2167181283939
     locked_paths:
     - initialization
     - actuators
@@ -512,7 +512,7 @@ references:
       - Cold anchor is a 2 MA L-mode template at the solenoid hand-off, not a backend-relaxed state.
       - psi carries TORAX's Ohmic current j ~ (1 - rho^2)^nu (nu = 1, the TORAX default) on the 2 MA FreeGSnke geometry; that equilibrium's own broad current is not sustained by the cold edge under zero loop voltage.
       - Composition is the released flat-top composition.
-    profile_sha256: ca29f68f5ad9283631adf9e7f6fdf6ea06efc11ef50416639aea7981f535d52c
+    profile_sha256: d7d1eeb5ab04e5e3a8962672ebc65478d7d42eb76de8468791f6ff7f8ff08ea6
     artifacts:
       data/step_spp_001_ec_hd_ip020.eqdsk: 2f7dd3940fea783bd33ee11f8bcefe641fe77ba95fae4991a1bcad6a2f5f0301
     locked_paths:
@@ -553,7 +553,7 @@ references:
       - The flat-top uses the released IMAS geometry. Ramp-down applies the same hot profiles to the symmetric 21.23 MA FreeGSnke equilibrium and imposes the initial current at the boundary.
       - TORAX v1.4.2 pedestal targets, current-efficiency and BgB settings are retained; default pellet fuelling is reduced following the issue 19 diagnostics.
       - Controller dynamics retain the prescribed pedestal targets but enforce them through adaptive transport rather than hidden sources/sinks.
-    profile_sha256: 587ff34913d0b076d99eb081fe9ecb7af9817c0df51cad1768f9ae3bfde9bae3
+    profile_sha256: 215d43d5ad466932d87ec7983d25291b51c224b255a210446d011207f4ab1ed0
     artifacts:
       data/STEP_SPP_001_ECHD_ftop.nc: 64fe9e0d7f634be8ce4b748c08090ecdca2a4a5212473fb5a2c33cb2b6fd4bad
       data/step_spp_001_ec_hd_ip212.eqdsk: 52239e3939591b5d23f6f3c7f527a195252ab8895c7e6697a435224badcd0513
@@ -561,10 +561,10 @@ references:
     - initialization
     - torax.plasma_composition
     - torax.geometry
-    - torax.pedestal.T_i_ped
-    - torax.pedestal.T_e_ped
-    - torax.pedestal.n_e_ped
-    - torax.pedestal.rho_norm_ped_top
+    - torax.pedestal.structure_model.T_i_top
+    - torax.pedestal.structure_model.T_e_top
+    - torax.pedestal.structure_model.n_e_top
+    - torax.pedestal.structure_model.rho_norm_top
     - torax.sources.ecrh
     - torax.sources.pellet
     - torax.transport
@@ -623,7 +623,7 @@ references:
       notes:
       - Migrated directly from the historical settled state without rerunning its trajectory.
       - Stored physical values rounded to four significant figures.
-    profile_sha256: f454da4ba4a7d2dc9339475a3eedcd85d5b4639fb5e1b5448d3311a652aca91e
+    profile_sha256: 5945e8654caa49c0301d76d14333ee4183c68623bead2c19b4357ae6682d3b03
     artifacts: {}
     locked_paths:
     - initialization

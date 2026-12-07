@@ -4,6 +4,8 @@ extends: tglfnn_base.yaml
 
 torax:
   transport:
-    machine: multimachine
+    core_transport_models:
+      tglfnn_ukaea:
+        machine: multimachine
   solver:
     solver_type: linear

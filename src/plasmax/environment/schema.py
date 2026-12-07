@@ -16,7 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from torax._src.torax_pydantic import model_config as torax_model_config
+from torax._src.torax_pydantic import config as torax_config_lib
 
 from plasmax import spaces as spaces_lib
 from plasmax.environment.initialization_data import (
@@ -283,7 +283,7 @@ class DisruptionConfig(_FrozenModel):
 
     @property
     def greenwald_field(self) -> str:
-        return f"fgw_n_e_{self.greenwald_metric}"
+        return f"f_GW_n_e_{self.greenwald_metric}"
 
 
 class SteppingConfig(_FrozenModel):
@@ -311,7 +311,7 @@ class PlasmaxConfig(_FrozenModel):
     """Fully composed, asset-resolved configuration for one TORAX environment."""
 
     environment_key: str
-    torax: torax_model_config.ToraxConfig
+    torax: torax_config_lib.ToraxConfig
     task: TaskConfig
     initialization: Path
     _initial_state: ToraxInitialization = PrivateAttr()
@@ -343,7 +343,7 @@ class PlasmaxConfig(_FrozenModel):
 
 
 KSTAR_ACTUATOR_NAMES: tuple[str, ...] = (
-    "Ip",
+    "I_p",
     "Elon",
     "Up.Tri",
     "Lo.Tri",

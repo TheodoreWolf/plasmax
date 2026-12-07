@@ -78,9 +78,10 @@ class StepEnvOracleTest:
         assert obs_size == 5 * 25 + 9
 
     def test_nominal_profiles_and_composition_match_openstep(self):
-        sim = self._nominal_state.plasma.sim
+        plasma = self._nominal_state.plasma
+        sim = plasma.sim
         core_profiles = sim.core_profiles
-        rho = np.asarray(sim.geometry.torax_mesh.cell_centers)
+        rho = np.asarray(sim.geometry.rho_norm)
 
         with h5py.File(_OPENSTEP_PATH) as data:
             source_rho = data["core_profiles/0/profiles_1d.grid.rho_tor_norm"][0]
@@ -96,11 +97,11 @@ class StepEnvOracleTest:
             }
 
         actual = {
-            "T_e": core_profiles.T_e.value,
-            "T_i": core_profiles.T_i.value,
-            "n_e": core_profiles.n_e.value,
-            "psi": core_profiles.psi.value,
-            "Z_eff": core_profiles.Z_eff,
+            "T_e": plasma.T_e,
+            "T_i": plasma.T_i,
+            "n_e": plasma.n_e,
+            "psi": plasma.psi,
+            "Z_eff": core_profiles.ions.Z_eff,
         }
         for name, source_profile in targets.items():
             expected = round_significant(np.interp(rho, source_rho, source_profile))
@@ -113,12 +114,12 @@ class StepEnvOracleTest:
             )
 
         np.testing.assert_allclose(
-            core_profiles.Z_eff_face[-1],
+            core_profiles.ions.Z_eff_face[-1],
             round_significant(targets["Z_eff"][-1]),
             rtol=1.0e-12,
             atol=1.0e-12,
         )
-        for species, fraction in core_profiles.impurity_fractions.items():
+        for species, fraction in core_profiles.ions.impurity_fractions.items():
             assert np.all(np.asarray(fraction) >= 0.0), (
                 f"{species} has a negative impurity fraction"
             )
@@ -145,7 +146,7 @@ class StepEnvOracleTest:
             w_thermal = 1.5 * np.trapezoid(profile_pressure, profile_volume)
 
         np.testing.assert_allclose(
-            sim.core_profiles.Ip_profile_face[-1],
+            self._nominal_state.plasma.I_p,
             round_significant(ip),
             rtol=1.0e-12,
             atol=1.0e-6,
@@ -173,8 +174,8 @@ class StepEnvOracleTest:
         # changing the imported T/n profiles to force this scalar to match.
         w_thermal_gap = 1.0 - float(post.W_thermal_total) / w_thermal
         beta_n_gap = 1.0 - float(post.beta_N) / beta_n
-        np.testing.assert_allclose(w_thermal_gap, 0.0393027, rtol=0.0, atol=1.0e-5)
-        np.testing.assert_allclose(beta_n_gap, 0.0988306, rtol=0.0, atol=1.0e-5)
+        np.testing.assert_allclose(w_thermal_gap, -0.0019560, rtol=0.0, atol=1.0e-5)
+        np.testing.assert_allclose(beta_n_gap, 0.0601279, rtol=0.0, atol=1.0e-5)
 
     def test_imported_composition_preserves_cell_and_face_samples(self):
         document = parse_env_and_backend(_ENV, _BACKEND)._initial_state
@@ -207,9 +208,9 @@ class StepEnvOracleTest:
             )
         step_fn = self._base_env._dynamics._step_fn
         params, _ = build_runtime_params.get_consistent_runtime_params_and_geometry(
-            t=step_fn.runtime_params_provider.numerics.t_initial,
+            t=step_fn.runtime_params_provider.time_step_calculator.t_initial,
             runtime_params_provider=step_fn.runtime_params_provider,
-            geometry_provider=step_fn.geometry_provider,
+            geometry_model=step_fn.solver.models.geometry_model,
             is_initialization=True,
         )
         # TORAX reconstructs core Z_eff_face from densities and charge states.
@@ -266,7 +267,7 @@ class StepEnvOracleTest:
             post.P_alpha_total, fusion_power, rtol=2.0e-2, atol=0.0
         )
         np.testing.assert_allclose(
-            post.P_radiation_e, radiation_power, rtol=2.0e-2, atol=0.0
+            post.P_impurity_radiation_e, radiation_power, rtol=2.0e-2, atol=0.0
         )
         np.testing.assert_allclose(post.P_heat_total, net_power, rtol=2.0e-2, atol=0.0)
         # EC heat moments are projected from OpenSTEP, while current-drive
@@ -286,7 +287,7 @@ class StepEnvOracleTest:
     def test_simplified_source_deposition_moments(self):
         sim = self._nominal_state.plasma.sim
         geometry = sim.geometry
-        rho = np.asarray(geometry.torax_mesh.cell_centers)
+        rho = np.asarray(geometry.rho_norm)
 
         def torax_moments(profile, metric):
             weights = np.asarray(profile) * np.asarray(metric)
@@ -343,13 +344,17 @@ class StepEnvOracleTest:
             )
 
         np.testing.assert_allclose(
-            torax_moments(sim.core_sources.T_e["ecrh"], geometry.vpr),
+            torax_moments(
+                sim.core_sources.sources["ecrh"].power_density_e, geometry.vpr
+            ),
             released_ec_heat,
             rtol=0.0,
             atol=1.0e-3,
         )
         np.testing.assert_allclose(
-            torax_moments(sim.core_sources.n_e["pellet"], geometry.vpr),
+            torax_moments(
+                sim.core_sources.sources["pellet"].particle_source_e, geometry.vpr
+            ),
             released_pellet,
             rtol=0.0,
             atol=1.0e-3,
@@ -357,7 +362,9 @@ class StepEnvOracleTest:
         # One coupled Gaussian cannot match both released EC heat and current
         # shapes exactly. The reduced current profile preserves their first
         # two deposition moments within the stated absolute tolerances.
-        torax_ec_current = torax_moments(sim.core_sources.psi["ecrh"], geometry.spr)
+        torax_ec_current = torax_moments(
+            sim.core_sources.sources["ecrh"].j_parallel, geometry.spr
+        )
         np.testing.assert_allclose(
             torax_ec_current[0],
             released_ec_current[0],
@@ -371,18 +378,19 @@ class StepEnvOracleTest:
             atol=2.0e-2,
         )
 
-    def test_bohm_gyrobohm_uses_exact_torax_v1_4_2_step_settings(self):
+    def test_bohm_gyrobohm_uses_exact_torax_step_settings(self):
         transport = load_backend(_BACKEND)["torax"]["transport"]
+        model = transport["core_transport_models"]["bohm_gyrobohm"]
         for name in (
             "chi_e_bohm_multiplier",
             "chi_i_bohm_multiplier",
             "chi_e_gyrobohm_multiplier",
             "chi_i_gyrobohm_multiplier",
         ):
-            assert transport[name] == 0.15
-        assert transport["D_face_c1"] == 1.0
-        assert transport["D_face_c2"] == 0.3
-        assert transport["V_face_coeff"] == -0.1
+            assert model[name] == 0.15
+        assert model["D_face_c1"] == 1.0
+        assert model["D_face_c2"] == 0.3
+        assert model["V_face_coeff"] == -0.1
         assert transport["chi_min"] == 0.15
 
     def test_step_is_pure_given_state_and_action(self):

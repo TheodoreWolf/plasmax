@@ -11,33 +11,35 @@ extends: conventional_base.yaml
 torax:
   plasma_composition:
     main_ion: {D: 0.5, T: 0.5}
-    impurity: Ne
+    impurity:
+      impurity_mode: fractions
+      species: Ne
   # Machine-wide source-model selection, valid for every SPARC scenario on any
   # transport backend (radiation depends on composition/field, not transport
   # choice). Scenario bases keep the operating point: Z_eff, powers, deposition.
   sources:
     ohmic: {}   # standard resistive heating; psi is evolved, so it belongs in the power balance
     bremsstrahlung:
-      mode: MODEL_BASED
+      mode: model_based
       use_relativistic_correction: true
       exclude_impurity_bremsstrahlung: true
     impurity_radiation:
-      mode: MODEL_BASED
+      mode: model_based
       model_name: mavrin_fit
       radiation_multiplier: 1.0
     cyclotron_radiation: {}   # Albajar synchrotron; TORAX defaults (wall_reflection_coeff 0.9, uncalibrated)
   numerics:
-    fixed_dt: 0.1
-    resistivity_multiplier: 1
+    current_diffusion_time_reduction_factor: 1
     evolve_ion_heat: true
     evolve_electron_heat: true
     evolve_current: true
     evolve_density: true
+  time_step_calculator:
+    dt: 0.1
   geometry:
-    geometry_type: eqdsk
+    model_name: eqdsk
     geometry_directory: ${DATA_DIR}
     cocos: 7
-    Ip_from_parameters: true
     n_rho: 25
 
 # SPARC has no NBI; the P_nbi actuator alias drives ICRF aux heat. P_eccd range
@@ -60,7 +62,7 @@ observations:
     - {name: tau_E,           scale: 1.0,    bounds: [0.0, 10.0]}
     - {name: P_fusion,        scale: 1.0e+8, bounds: [0.0, 1.0e+9]}
     - {name: t,               scale: 30.0,   bounds: [0.0, 30.0]}
-    - {name: Ip,              scale: 1.0e+7, bounds: [0.0, 1.0e+7]}
+    - {name: I_p,             scale: 1.0e+7, bounds: [0.0, 1.0e+7]}
     - {name: q_min,           scale: 3.0,    bounds: [0.0, 10.0]}
     - {name: q95,             scale: 5.0,    bounds: [0.0, 20.0]}
     - {name: beta_N,          scale: 3.0,    bounds: [0.0, 5.0]}
@@ -74,9 +76,9 @@ state_noise:
 # Shared experimental/model uncertainty; backend-specific transport ranges are
 # merged in from backends/*.yaml. See physics_randomization/README.md.
 physics_randomization:
-  pedestal.T_i_ped: {relative: [0.8, 1.2]}
-  pedestal.T_e_ped: {relative: [0.8, 1.2]}
-  pedestal.n_e_ped: {relative: [0.8, 1.2]}
+  pedestal.structure_model.T_i_top: {relative: [0.8, 1.2]}
+  pedestal.structure_model.T_e_top: {relative: [0.8, 1.2]}
+  pedestal.structure_model.n_e_top: {relative: [0.8, 1.2]}
   sources.impurity_radiation.radiation_multiplier: {relative: [0.9, 1.1]}
 
 disruption:

@@ -19,13 +19,13 @@ observations:
     # requirement over q=0.5-5 (056). The table specifies beta_p accuracy as
     # 0.05 + 5% (006), which is approximately 10% at beta_p=1; that value is
     # also used as a simple proxy for the derived W_thermal, beta_N, and tau_E
-    # observations. Ip uses the 1% total-plasma-current requirement (001a);
+    # observations. I_p uses the 1% total-plasma-current requirement (001a);
     # f_non_inductive uses the 10% q-profile requirement as its proxy.
     noise:
       T_e: 0.10
       T_i: 0.10
       n_e: 0.05
-      Ip: 0.01
+      I_p: 0.01
       W_thermal: 0.10
       P_fusion: 0.10
       q_min: 0.10
@@ -39,7 +39,7 @@ observations:
       n_e: 5
     filter:
       profiles: [T_e, T_i, n_e]
-      scalars: [W_thermal, P_fusion, t, Ip, q_min, q95, beta_N, tau_E, f_non_inductive]
+      scalars: [W_thermal, P_fusion, t, I_p, q_min, q95, beta_N, tau_E, f_non_inductive]
     delay:
       T_e: 0.1
       T_i: 0.1
@@ -47,7 +47,7 @@ observations:
       W_thermal: 0.1
       P_fusion: 0.1
       t: 0.1
-      Ip: 0.1
+      I_p: 0.1
       q_min: 0.1
       q95: 0.1
       beta_N: 0.1

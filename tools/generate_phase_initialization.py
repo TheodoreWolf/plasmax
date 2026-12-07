@@ -123,7 +123,7 @@ def capture(config: Config) -> ToraxInitialization | KstarInitialization:
         ):
             raise RuntimeError(f"source trajectory ended at step {index + 1}")
     snapshot = snapshot_from_state(
-        state.plasma.sim,
+        state.plasma,
         environment=config.environment,
         source_backend=backend,
         source_step=config.source_steps,

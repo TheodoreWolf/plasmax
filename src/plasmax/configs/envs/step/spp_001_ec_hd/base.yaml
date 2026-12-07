@@ -18,10 +18,10 @@ scenario: spp_001_ec_hd
 
 torax:
   profile_conditions:
-    use_v_loop_lcfs_boundary_condition: true
+    psi_bc_source: v_loop
     v_loop_lcfs: 0.0
   numerics:
-    resistivity_multiplier: 1.0
+    current_diffusion_time_reduction_factor: 1.0
     min_rho_norm: 0.015
     evolve_ion_heat: true
     evolve_electron_heat: true
@@ -51,13 +51,11 @@ torax:
       # Low-fuelling operating point from the issue #19 diagnostics.
       S_total: 1.0e+20
   pedestal:
-    model_name: set_T_ped_n_ped
-    set_pedestal: true
     # Flat-top values interpolated from the released profiles at
     # rho_tor_norm = 0.95. Enforce them through adaptive transport, not hidden
     # particle/energy sources.
-    mode: ADAPTIVE_TRANSPORT
-    rho_norm_ped_top: 0.95
-    T_i_ped: 4.0
-    T_e_ped: 5.0
-    n_e_ped: 6.0e+19
+    structure_model:
+      rho_norm_top: 0.95
+      T_i_top: 4.0
+      T_e_top: 5.0
+      n_e_top: 6.0e+19

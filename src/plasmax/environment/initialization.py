@@ -6,7 +6,7 @@ import dataclasses
 import hashlib
 import importlib.metadata
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from jax import numpy as jnp
@@ -19,12 +19,12 @@ from pydantic import (
 )
 from torax._src import jax_utils
 from torax._src.config import build_runtime_params
-from torax._src.core_profiles import profile_conditions as profile_conditions_lib
+from torax._src.core_profiles import runtime_params as core_profile_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
 from torax._src.orchestration import sim_state as sim_state_lib
+from torax._src.orchestration import state_evaluation
 from torax._src.orchestration.step_function import SimulationStepFn
 from torax._src.output_tools import post_processing
-from torax._src.transport_model import transport_coefficients_builder
 
 from plasmax.environment.initialization_data import (
     Grid,
@@ -220,7 +220,7 @@ def write_snapshot(snapshot: PhaseSnapshot, path: str | Path) -> str:
 
 
 def snapshot_from_state(
-    sim_state: sim_state_lib.SimState,
+    plasma: Any,
     *,
     environment: str,
     source_backend: str,
@@ -228,29 +228,22 @@ def snapshot_from_state(
     seed: int,
     source_config_sha256: str,
 ) -> PhaseSnapshot:
-    """Extract the backend-agnostic fields from an accepted TORAX state."""
-    energy = sim_state.core_profiles.internal_plasma_energy
-    pedestal_state = sim_state.pedestal_transition_state
-    if energy is None or pedestal_state is None:
-        raise ValueError("TORAX state is missing phase-snapshot fields")
-    profiles = {
-        name: np.asarray(getattr(sim_state.core_profiles, name).value)
-        for name in _PROFILE_FIELDS
-    }
+    """Extract the backend-agnostic fields from an accepted TORAX PlasmaState."""
+    profiles = {name: np.asarray(getattr(plasma, name)) for name in _PROFILE_FIELDS}
     energy_history = {
-        name: float(np.asarray(getattr(energy, name)))
+        name: float(np.asarray(getattr(plasma, name)))
         for name in _ENERGY_HISTORY_FIELDS
     }
     return PhaseSnapshot(
         schema_version=1,
-        rho_norm=np.asarray(sim_state.geometry.rho_norm),
-        rho_face_norm=np.asarray(sim_state.geometry.rho_face_norm),
-        confinement_mode=int(np.asarray(pedestal_state.confinement_mode)),
+        rho_norm=np.asarray(plasma.geo.rho_norm),
+        rho_face_norm=np.asarray(plasma.geo.rho_face_norm),
+        confinement_mode=int(np.asarray(plasma.mode)),
         metadata=SnapshotMetadata(
             environment=environment,
             source_backend=source_backend,
             source_step=source_step,
-            source_time_s=float(np.asarray(sim_state.t)),
+            source_time_s=float(np.asarray(plasma.t)),
             seed=seed,
             source_config_sha256=source_config_sha256,
             torax_version=importlib.metadata.version("torax"),
@@ -269,9 +262,9 @@ def rebuild_state_from_snapshot(
     provider = step_fn.runtime_params_provider
     runtime_params, geometry = (
         build_runtime_params.get_consistent_runtime_params_and_geometry(
-            t=provider.numerics.t_initial,
+            t=provider.time_step_calculator.t_initial,
             runtime_params_provider=provider,
-            geometry_provider=step_fn.geometry_provider,
+            geometry_model=step_fn.solver.models.geometry_model,
             is_initialization=True,
         )
     )
@@ -295,10 +288,9 @@ def rebuild_state_from_snapshot(
     }
     profile_conditions = dataclasses.replace(
         runtime_params.profile_conditions,
-        n_e_nbar_is_fGW=False,
-        normalize_n_e_to_nbar=False,
-        initial_psi_from_j=False,
-        initial_psi_mode=profile_conditions_lib.InitialPsiMode.PROFILE_CONDITIONS,
+        n_e_bar_is_f_GW=False,
+        normalize_n_e=False,
+        psi_source=core_profile_runtime_params.PsiSource.PROFILE_CONDITIONS,
         **profile_overrides,
     )
     runtime_params = dataclasses.replace(
@@ -311,59 +303,31 @@ def rebuild_state_from_snapshot(
         step_fn=step_fn,
     )
 
-    energy = sim_state.core_profiles.internal_plasma_energy
-    pedestal_state = sim_state.pedestal_transition_state
-    if energy is None or pedestal_state is None:
-        raise ValueError("TORAX initialization produced incomplete state")
-    energy_history = {
-        name: jnp.asarray(
-            getattr(snapshot, name),
-            dtype=getattr(energy, name).dtype,
-        )
-        for name in _ENERGY_HISTORY_FIELDS
-    }
-    core_profiles = dataclasses.replace(
-        sim_state.core_profiles,
-        internal_plasma_energy=dataclasses.replace(
-            energy,
-            dW_thermal_i_dt=jnp.zeros_like(energy.dW_thermal_i_dt),
-            dW_thermal_e_dt=jnp.zeros_like(energy.dW_thermal_e_dt),
-            **energy_history,
+    model_state = dataclasses.replace(
+        sim_state.model_state,
+        pedestal=dataclasses.replace(
+            sim_state.model_state.pedestal,
+            confinement_mode=jnp.asarray(
+                snapshot.confinement_mode,
+                dtype=jax_utils.get_int_dtype(),
+            ),
         ),
     )
-    pedestal_state = dataclasses.replace(
-        pedestal_state,
-        confinement_mode=jnp.asarray(
-            snapshot.confinement_mode,
-            dtype=jax_utils.get_int_dtype(),
-        ),
-    )
-    models = step_fn.solver.models
-    pedestal_output = models.pedestal_model(
-        runtime_params,
-        geometry,
-        core_profiles,
-        sim_state.core_sources,
-        pedestal_state,
-    )
-    pedestal_state = dataclasses.replace(
-        pedestal_state,
-        pedestal_model_output=pedestal_output,
-        previous_pedestal_model_output=pedestal_output,
-    )
-    core_transport = transport_coefficients_builder.calculate_all_transport_coeffs(
-        models.transport_model,
-        models.neoclassical_models,
-        runtime_params,
-        geometry,
-        core_profiles,
-        pedestal_transition_state=pedestal_state,
+    evaluated_state, _ = state_evaluation.evaluate_state(
+        runtime_params=runtime_params,
+        geo=geometry,
+        solver_state=sim_state.core_profiles.to_solver_state(),
+        models=step_fn.solver.models,
+        explicit_model_outputs=None,
+        model_state=model_state,
     )
     sim_state = dataclasses.replace(
         sim_state,
-        core_profiles=core_profiles,
-        pedestal_transition_state=pedestal_state,
-        core_transport=core_transport,
+        core_profiles=evaluated_state.core_profiles,
+        core_sources=evaluated_state.core_sources,
+        core_transport=evaluated_state.core_transport,
+        pedestal_output=evaluated_state.pedestal_output,
+        model_state=model_state,
     )
     post_processed_outputs = post_processing.make_post_processed_outputs(
         sim_state=sim_state,
@@ -371,6 +335,20 @@ def rebuild_state_from_snapshot(
         previous_post_processed_outputs=post_processing.PostProcessedOutputs.zeros(
             geometry
         ),
+    )
+    dw_i = jnp.asarray(
+        snapshot.dW_thermal_i_dt_smoothed,
+        dtype=post_processed_outputs.dW_thermal_i_dt_smoothed.dtype,
+    )
+    dw_e = jnp.asarray(
+        snapshot.dW_thermal_e_dt_smoothed,
+        dtype=post_processed_outputs.dW_thermal_e_dt_smoothed.dtype,
+    )
+    post_processed_outputs = dataclasses.replace(
+        post_processed_outputs,
+        dW_thermal_i_dt_smoothed=dw_i,
+        dW_thermal_e_dt_smoothed=dw_e,
+        dW_thermal_dt_smoothed=dw_i + dw_e,
     )
     return sim_state, post_processed_outputs
 

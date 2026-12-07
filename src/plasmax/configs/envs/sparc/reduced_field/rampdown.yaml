@@ -8,17 +8,17 @@ task:
   reward: rampdown
 torax:
   profile_conditions:
-    Ip: {0: 5.7e+6, 5: 1.0e+6}
+    I_p: {0: 5.7e+6, 5: 1.0e+6}
     T_i_right_bc: {0: 2.308, 5: 0.1}
     T_e_right_bc: {0: 2.53, 5: 0.1}
     n_e_right_bc: {0: 9.667e+19, 5: 1.0e+19}
-  numerics:
+  time_step_calculator:
     t_final: 5.0
   geometry:
-    geometry_configs:
-      0.0: {geometry_file: sparc_reduced_field_ip057.eqdsk}
-      3.9: {geometry_file: sparc_reduced_field_ip020.eqdsk}   # Ip crosses 2 MA
-      5.0: {geometry_file: sparc_reduced_field_ip010.eqdsk}   # limited end-of-discharge shape
+    geometry_file:
+      0.0: sparc_reduced_field_ip057.eqdsk
+      3.9: sparc_reduced_field_ip020.eqdsk   # I_p crosses 2 MA
+      5.0: sparc_reduced_field_ip010.eqdsk   # limited end-of-discharge shape
   sources:
     generic_heat:
       P_total: 2.5e+7

@@ -16,6 +16,7 @@ import wandb
 from agents.policy_io import save_policy
 from plasmax import make
 from plasmax.environment.config import parse_env_and_backend
+from plasmax.environment.merge import load_env_layers
 from plasmax.wrappers import CorruptedActionWrapper, OracleWrappers, RealisticWrappers
 from training.evaluation import (
     check_interfaces,
@@ -120,15 +121,17 @@ def validate_seeds(backend: str | None, num_seeds: int) -> None:
         raise ValueError("TGLFNN training seeds must run as independent processes")
 
 
-def reward_for_env(env: str, backend: str = "bohm_gyrobohm") -> str:
+def reward_for_env(env: str, backend: str | None = None) -> str:
     """Return the reward stored with an environment's task metadata."""
+    if backend is None:
+        return str(load_env_layers(env)["task"]["reward"])
     return parse_env_and_backend(env, backend).task.reward
 
 
 def validate_reward(
     env: str,
     reward: str | None,
-    backend: str = "bohm_gyrobohm",
+    backend: str | None = None,
 ) -> None:
     """Validate an explicit override; omitted rewards inherit task metadata."""
     if reward is None:

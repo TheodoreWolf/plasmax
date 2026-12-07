@@ -15,12 +15,13 @@ from plasmax.wrappers import TruncationWrapper
 
 def _adaptive_backtracking_config():
     return make_test_config(
-        numerics={
+        time_step_calculator={
+            "calculator_type": "fixed",
             "t_final": 0.2,
-            "fixed_dt": 0.1,
-            "adaptive_dt": True,
+            "dt": 0.1,
+            "allow_backtracking": True,
             "min_dt": 1.0e-8,
-            "dt_reduction_factor": 3.0,
+            "dt_backtracking_factor": 3.0,
         },
         solver={
             "solver_type": "newton_raphson",
@@ -45,17 +46,23 @@ def _runtime_provider_for_action(env, action):
 
 
 def _assert_reference_endpoint(actual, expected):
-    for name in ("T_e", "T_i", "n_e", "psi"):
+    for name in ("T_e", "T_i", "n_e"):
         np.testing.assert_allclose(
-            getattr(actual.core_profiles, name).value,
-            getattr(expected.core_profiles, name).value,
+            getattr(actual.core_profiles.kinetic, name).value,
+            getattr(expected.core_profiles.kinetic, name).value,
             rtol=1e-6,
             atol=1e-7,
         )
+    np.testing.assert_allclose(
+        actual.core_profiles.poloidal_flux.psi.value,
+        expected.core_profiles.poloidal_flux.psi.value,
+        rtol=1e-6,
+        atol=1e-7,
+    )
     for name in ("q_face", "s_face"):
         np.testing.assert_allclose(
-            getattr(actual.core_profiles, name),
-            getattr(expected.core_profiles, name),
+            getattr(actual.core_profiles.poloidal_flux, name),
+            getattr(expected.core_profiles.poloidal_flux, name),
             rtol=1e-6,
             atol=1e-7,
         )
@@ -68,7 +75,7 @@ def _assert_reference_post(actual, expected):
         "P_fusion",
         "q_min",
         "q95",
-        "fgw_n_e_line_avg",
+        "f_GW_n_e_line_avg",
     ):
         np.testing.assert_allclose(
             getattr(actual, name),
@@ -187,10 +194,14 @@ class ToraxFixedDurationReferenceTest:
         # Force one deterministic q=1 crossing with supercritical shear. The
         # redistribution itself still acts on the physically initialized psi.
         sim = state.plasma.sim
+        pf = sim.core_profiles.poloidal_flux
         core = dataclasses.replace(
             sim.core_profiles,
-            q_face=jnp.linspace(0.8, 1.4, sim.core_profiles.q_face.shape[0]),
-            s_face=jnp.ones_like(sim.core_profiles.s_face),
+            poloidal_flux=dataclasses.replace(
+                pf,
+                q_face=jnp.linspace(0.8, 1.4, pf.q_face.shape[0]),
+                s_face=jnp.ones_like(pf.s_face),
+            ),
         )
         sim = dataclasses.replace(sim, core_profiles=core)
         state = dataclasses.replace(

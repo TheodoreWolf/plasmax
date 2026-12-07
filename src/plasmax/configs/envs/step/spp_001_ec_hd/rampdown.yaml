@@ -25,27 +25,30 @@ task:
 
 torax:
   profile_conditions:
-    Ip: {0: 2.123e+7, 2100: 2.0e+6}
+    I_p: {0: 2.123e+7, 2100: 2.0e+6}
     T_i_right_bc: {0: 0.4, 2100: 0.1}
     T_e_right_bc: {0: 0.16, 2100: 0.1}
     n_e_right_bc: {0: 4.014e+19, 2100: 8.0e+18}
-  numerics:
+  time_step_calculator:
     t_final: 2100.0
   geometry:
-    geometry_type: eqdsk
+    model_name: eqdsk
     cocos: 7
     # Largest value (to 1e-4) at which TORAX closes every contour of all four
-    # FreeGSnke equilibria; the files remain unchanged.
+    # FreeGSnke equilibria; refining the 129x257 psi spline grid to 256 keeps
+    # the 5 MA contours closed in TORAX v2 without altering the files.
     last_surface_factor: 0.9852
-    geometry_configs:
-      0.0: {geometry_file: step_spp_001_ec_hd_ip212.eqdsk}
-      1008.0: {geometry_file: step_spp_001_ec_hd_ip120.eqdsk}   # 12 MA
-      1772.0: {geometry_file: step_spp_001_ec_hd_ip050.eqdsk}   # 5 MA
-      2100.0: {geometry_file: step_spp_001_ec_hd_ip020.eqdsk}
+    target_psi_grid_resolution: 256
+    geometry_file:
+      0.0: step_spp_001_ec_hd_ip212.eqdsk
+      1008.0: step_spp_001_ec_hd_ip120.eqdsk   # 12 MA
+      1772.0: step_spp_001_ec_hd_ip050.eqdsk   # 5 MA
+      2100.0: step_spp_001_ec_hd_ip020.eqdsk
   pedestal:
-    T_i_ped: {0: 4.0, 2100: 0.5}
-    T_e_ped: {0: 5.0, 2100: 0.5}
-    n_e_ped: {0: 6.0e+19, 2100: 1.0e+19}
+    structure_model:
+      T_i_top: {0: 4.0, 2100: 0.5}
+      T_e_top: {0: 5.0, 2100: 0.5}
+      n_e_top: {0: 6.0e+19, 2100: 1.0e+19}
 actuators:
 - {name: P_eccd, low: 0.0, high: 3.0e+08, max_delta: 2.0e+07, init: 1.5e+08}
 - {name: rho_eccd, low: 0.3, high: 0.7, max_delta: 0.05, init: 0.3384}

@@ -20,7 +20,7 @@ from envelope import (
 )
 from torax._src.orchestration import run_simulation
 from torax._src.test_utils import default_configs
-from torax._src.torax_pydantic import model_config
+from torax._src.torax_pydantic import config as torax_config_lib
 
 from plasmax import rewards as rewards_lib
 from plasmax.environment import PlasmaxEnv
@@ -133,29 +133,37 @@ class CheapBoundaryEnv(Environment):
 
 def make_test_config(
     n_rho: int = N_RHO, **torax_overrides: Any
-) -> model_config.ToraxConfig:
+) -> torax_config_lib.ToraxConfig:
     """Builds a minimal circular-geometry ToraxConfig for fast env tests.
 
     Keyword overrides replace the corresponding top-level TORAX config keys
     wholesale (no deep merge).
     """
     config = default_configs.get_default_config_dict()
-    config["geometry"] = {"geometry_type": "circular", "n_rho": n_rho}
-    config["numerics"] = {"t_final": 0.2, "fixed_dt": 0.1}
-    config["time_step_calculator"] = {"calculator_type": "fixed"}
+    config["geometry"] = {"model_name": "circular", "n_rho": n_rho}
+    config["time_step_calculator"] = {
+        "calculator_type": "fixed",
+        "t_final": 0.2,
+        "dt": 0.1,
+    }
     config["sources"] = {
-        "generic_heat": {"P_total": 10e6, "electron_heat_fraction": 0.5},
-        "gas_puff": {"S_total": 1e21},
+        "generic_heat": {
+            "P_total": 10e6,
+            "gaussian_location": 0.3,
+            "gaussian_width": 0.2,
+            "electron_heat_fraction": 0.5,
+        },
+        "gas_puff": {"S_total": 1e21, "puff_decay_length": 0.3},
     }
     # Keep Greenwald fraction below 1.1 so early-termination doesn't fire.
     config["profile_conditions"] = {
         **config.get("profile_conditions", {}),
-        "nbar": 0.5,
-        "n_e_nbar_is_fGW": True,
-        "normalize_n_e_to_nbar": True,
+        "n_e_bar": 0.5,
+        "n_e_bar_is_f_GW": True,
+        "normalize_n_e": True,
     }
     config.update(torax_overrides)
-    return model_config.ToraxConfig.from_dict(config)
+    return torax_config_lib.ToraxConfig.from_dict(config)
 
 
 def make_default_step_fn(extra_config: dict[str, Any] | None = None):
@@ -166,11 +174,14 @@ def make_default_step_fn(extra_config: dict[str, Any] | None = None):
     they can exercise actuator paths (e.g. ecrh) that aren't configured there.
     """
     config = default_configs.get_default_config_dict()
-    config["numerics"] = {"t_final": 0.2, "fixed_dt": 0.1}
-    config["time_step_calculator"] = {"calculator_type": "fixed"}
+    config["time_step_calculator"] = {
+        "calculator_type": "fixed",
+        "t_final": 0.2,
+        "dt": 0.1,
+    }
     if extra_config:
         config.update(extra_config)
-    torax_config = model_config.ToraxConfig.from_dict(config)
+    torax_config = torax_config_lib.ToraxConfig.from_dict(config)
     return run_simulation.make_step_fn(torax_config)
 
 

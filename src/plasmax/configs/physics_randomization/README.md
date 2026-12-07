@@ -10,19 +10,20 @@ absolute range or a range relative to the nominal runtime value at `t=0`
 
 ```yaml
 physics_randomization:
-  pedestal.T_e_ped: {relative: [0.8, 1.2]}
+  pedestal.structure_model.T_e_top: {relative: [0.8, 1.2]}
   neoclassical.bootstrap_current.bootstrap_multiplier: {relative: [0.95, 1.05]}
 ```
 
 Backend-independent uncertainty for ITER and SPARC lives in their conventional
 tokamak base; STEP owns its corresponding common uncertainty in
 `tokamaks/step.yaml`. Backend files contain only transport-model uncertainty
-(`transport_model.*`). The loader deep-merges the common and selected transport
-ranges for a realistic environment.
+(`transport_model.core_transport_models.*`). The loader deep-merges the common
+and selected transport ranges for a realistic environment.
 
-`numerics.resistivity_multiplier` is deliberately not randomized. Registered
-physical tasks hold it at 1.0; changing it alters the resistive diffusion
-timescale and values above one are reserved for explicit unphysical studies.
+`numerics.current_diffusion_time_reduction_factor` is deliberately not randomized.
+Registered physical tasks hold it at 1.0; changing it alters the resistive
+diffusion timescale and values above one are reserved for explicit unphysical
+studies.
 
 `tglfnn_nr` deliberately inherits the same TGLF transport uncertainty as the
 linear `tglfnn` backend. It is a solver ablation, not a different stochastic
@@ -45,7 +46,7 @@ trajectory, rather than selecting one stationary perturbed MDP per episode.
 | Parameters | Range | Kind | Basis |
 |---|---:|---|---|
 | `neoclassical.bootstrap_current.bootstrap_multiplier` | 0.95-1.05 x nominal | common fit envelope | Sauter et al. report their bootstrap formulae reproduce numerical Fokker-Planck results to within about 5%. |
-| `pedestal.T_i_ped`, `pedestal.T_e_ped`, `pedestal.n_e_ped` | 0.8-1.2 x nominal | validation envelope mapped to inputs | Cross-machine EPED validation reports roughly 20-25% scatter in pedestal predictions. TORAX exposes prescribed pedestal temperatures and density rather than an EPED pressure output, so the envelope is applied independently to those primitives. This is deliberately conservative for pedestal pressure. |
+| `pedestal.structure_model.T_i_top`, `pedestal.structure_model.T_e_top`, `pedestal.structure_model.n_e_top` | 0.8-1.2 x nominal | validation envelope mapped to inputs | Cross-machine EPED validation reports roughly 20-25% scatter in pedestal predictions. TORAX exposes prescribed pedestal temperatures and density rather than an EPED pressure output, so the envelope is applied independently to those primitives. This is deliberately conservative for pedestal pressure. |
 | `pedestal.formation_model.P_LH_prefactor` | 0.8-1.25 x nominal | common propagated fit uncertainty | Martin scaling is `0.0488 exp(+-0.057) n^0.717+-0.035 B^0.803+-0.032 S^0.941+-0.019`. Combining coefficient/exponent extremes at ITER-like values gives approximately 0.81-1.23 x nominal, rounded outward. The adaptive-transport Martin pedestal is shared across conventional backends. |
 | QLKNN `collisionality_multiplier` | 0.85-1.15 x nominal | sensitivity proxy | QLKNN reports profile discrepancies of about 1-15% and dynamic errors of about 4-10% against QuaLiKiz/JETTO. Source-defined ITG/ETG nominal corrections stay locked; collisionality is the declared local calibration/randomization proxy. |
 | TGLFNN `collisionality_multiplier` | 0.8-1.2 x nominal | sensitivity proxy | Published TGLF validation shows profile errors around 15-26%. TORAX has no global TGLFNN flux multiplier, so collisionality is randomized as a proxy, not claimed as a measured uncertainty on collisionality itself. The range applies equally to realistic `tglfnn` and `tglfnn_nr` runs. |

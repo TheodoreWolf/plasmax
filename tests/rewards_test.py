@@ -163,12 +163,12 @@ class TerminalRewardTest:
                 P_fusion=value,
                 P_aux_total=value,
                 W_thermal_total=value,
-                fgw_n_e_line_avg=value,
+                f_GW_n_e_line_avg=value,
                 li3=value,
                 P_SOL_total=value,
-                P_LH=value,
+                P_LH_martin=value,
+                q_min=value,
             )
-            next_state = _with_grid_q_min(next_state, value)
             plasma = next_state.plasma
             next_state = dataclasses.replace(
                 next_state,
@@ -316,20 +316,10 @@ def _with_postout(state: EnvState, **updates: float | jax.Array) -> EnvState:
     )
 
 
-def _with_grid_q_min(state: EnvState, q_min: float | jax.Array) -> EnvState:
-    """Set one face below a fixed safe grid, retaining the fitted diagnostic."""
-    core = dataclasses.replace(
-        state.plasma.core,
-        q_face=jnp.full_like(state.plasma.core.q_face, 4.0).at[1].set(q_min),
-    )
-    sim = dataclasses.replace(state.plasma.sim, core_profiles=core)
-    return dataclasses.replace(state, plasma=dataclasses.replace(state.plasma, sim=sim))
-
-
 class RampdownRewardTest:
     """Barrier-only utility: near one inside every stability limit, decreasing
     as a limit is approached. Checked by perturbing the relevant postout
-    scalars and face-grid q rather than mirroring the barrier sum."""
+    scalars rather than mirroring the barrier sum."""
 
     @classmethod
     def setup_class(cls):
@@ -346,22 +336,22 @@ class RampdownRewardTest:
         assert np.isfinite(float(reward))
 
     def test_near_one_when_safely_inside_limits(self):
-        # Barriers only (no Ip progress term — Ip is prescribed, not an
+        # Barriers only (no I_p progress term — I_p is prescribed, not an
         # actuator): utility is at most one and near one in the safe plasma.
         safe = self._reward(self._state)
         assert 0.75 < safe <= 1.0
 
     def test_penalises_approaching_greenwald_limit(self):
-        risky = _with_postout(self._state, fgw_n_e_line_avg=1.05)
+        risky = _with_postout(self._state, f_GW_n_e_line_avg=1.05)
         assert self._reward(risky) < 0.5 * self._reward(self._state)
 
     def test_penalises_low_q_min(self) -> None:
-        risky = _with_grid_q_min(self._state, 0.9)
+        risky = _with_postout(self._state, q_min=0.9)
         assert self._reward(risky) < 0.5 * self._reward(self._state)
 
     def test_q_min_barrier_gradient_is_finite_at_zero(self) -> None:
         def reward_at(q_min: jax.Array) -> jax.Array:
-            state = _with_grid_q_min(self._state, q_min)
+            state = _with_postout(self._state, q_min=q_min)
             return rewards_lib.rampdown(
                 state,
                 self._action,
@@ -375,24 +365,17 @@ class RampdownRewardTest:
 
 
 @pytest.mark.parametrize("reward", [rewards_lib.rampdown, rewards_lib.lh_transition])
-def test_q_barriers_use_grid_min_instead_of_fitted_min(
+def test_q_barriers_penalize_low_q_min_with_finite_gradient(
     reward: rewards_lib.RewardFn,
 ) -> None:
-    state = _with_grid_q_min(_make_env_state(), 2.0)
+    state = _with_postout(_make_env_state(), q_min=2.0)
 
-    def fitted_reward(q_min: jax.Array) -> jax.Array:
+    def q_min_reward(q_min: jax.Array) -> jax.Array:
         next_state = _with_postout(state, q_min=q_min)
         return reward(state, state.prev_action, next_state, jnp.int32(-1))
 
-    fitted_values = jax.jit(jax.vmap(fitted_reward))(jnp.asarray([2.0, -50.0]))
-    np.testing.assert_allclose(fitted_values[0], fitted_values[1], rtol=0.0, atol=0.0)
-
-    def grid_reward(q_min: jax.Array) -> jax.Array:
-        next_state = _with_grid_q_min(state, q_min)
-        return reward(state, state.prev_action, next_state, jnp.int32(-1))
-
-    values, gradients = jax.jit(jax.vmap(jax.value_and_grad(grid_reward)))(
-        jnp.asarray([2.0, 0.9, 0.0])
+    values, gradients = jax.jit(jax.vmap(jax.value_and_grad(q_min_reward)))(
+        jnp.asarray([2.0, 0.9, 0.0, -50.0])
     )
     assert np.all(np.isfinite(values))
     assert np.all(np.isfinite(gradients))
@@ -419,7 +402,7 @@ class LHTransitionRewardTest:
         )
 
         def reward_at(ratio: jax.Array) -> jax.Array:
-            next_state = _with_postout(state, P_SOL_total=ratio * 2e6, P_LH=2e6)
+            next_state = _with_postout(state, P_SOL_total=ratio * 2e6, P_LH_martin=2e6)
             return rewards_lib.lh_transition(
                 state,
                 state.prev_action,
@@ -462,7 +445,7 @@ def test_lh_transition_binds_the_environment_rampup_duration(reward):
 @pytest.mark.parametrize("sign", [1.0, -1.0])
 def test_noninductive_ramp_error_is_relative_to_the_schedule_peak(sign: float) -> None:
     state = _make_env_state()
-    t, ip = float(state.plasma.t), float(state.plasma.Ip)
+    t, ip = float(state.plasma.t), float(state.plasma.I_p)
 
     def score(offset: float) -> float:
         # The schedule passes through ip + offset at t and peaks at 2 ip.
@@ -481,8 +464,8 @@ def test_noninductive_ramp_error_is_relative_to_the_schedule_peak(sign: float) -
 
 
 def test_noninductive_ramp_li3_barrier_scales_with_elongation() -> None:
-    base = _with_grid_q_min(_with_postout(_make_env_state(), fgw_n_e_line_avg=0.5), 4.0)
-    t, ip = float(base.plasma.t), float(base.plasma.Ip)
+    base = _with_postout(_make_env_state(), f_GW_n_e_line_avg=0.5, q_min=4.0)
+    t, ip = float(base.plasma.t), float(base.plasma.I_p)
     reference = ((t, t + 1.0), (ip, ip))
 
     def reward_at(kappa: float, li3: float) -> float:

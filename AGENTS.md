@@ -105,9 +105,10 @@ Internal TORAX physics uses its existing precision. Rewards and clone-only RL
 adapters cross a float32 boundary. Do not restore global Rejax monkey patches or
 copied PPO/SAC dtype workarounds; use upstream algorithms through thin adapters.
 
-Importing `plasmax` applies `plasmax._torax_patches`. This workaround prevents a
-TORAX `Grid1D.cell_widths` cached tracer from leaking between compiled traces on
-EQDSK/CHEASE geometry. Keep it until the upstream issue is resolved.
+Importing `plasmax` applies `plasmax._torax_patches`. These shims guard Redl's
+on-axis `sqrt(f_trap)` derivative for JAX autodiff and coerce empty G-EQDSK
+limiter arrays (`nlim == 0`) to `None` for TORAX v2's `EQDSKData`. Keep them
+until the upstream issues are resolved.
 
 ## Configuration
 
@@ -170,10 +171,6 @@ Do not change it to episode-only sampling. Keep existing sensor-noise behavior.
 Do not add new noise validation, clipping,
 reset-state positivity/quasineutrality gates, disruption gates, or stricter core
 schema constraints.
-
-The uv-only TGLFNN override remains in `pyproject.toml` until TORAX adopts
-`fusion-surrogates` 0.4.7 and its compatible TGLFNN 0.2.0 dependency. Keep the
-override index-hosted; published metadata cannot express uv overrides.
 
 Runtime metadata uses tested lower bounds while `uv.lock` keeps clone and CI
 installs exact. Do not add a TORAX upper bound without a demonstrated

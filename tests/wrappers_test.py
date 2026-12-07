@@ -101,8 +101,8 @@ class WrapperDefaultsTest:
                     )
                 ),
                 "physics_randomization": {
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                        relative=(0.5, 1.5)
+                    "numerics.current_diffusion_time_reduction_factor": (
+                        PhysicsRandomizationSpec(relative=(0.5, 1.5))
                     )
                 },
             }
@@ -820,7 +820,12 @@ class TimeAwareWrapperTest:
     def test_elapsed_time_is_relative_to_nonzero_episode_start(self):
         base = _make_base_env(
             config=make_test_config(
-                numerics={"t_initial": 5.0, "t_final": 5.2, "fixed_dt": 0.1}
+                time_step_calculator={
+                    "calculator_type": "fixed",
+                    "t_initial": 5.0,
+                    "t_final": 5.2,
+                    "dt": 0.1,
+                }
             )
         )
         env = TimeAwareWrapper(base)

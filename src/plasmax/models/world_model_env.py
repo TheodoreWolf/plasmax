@@ -11,14 +11,14 @@ wrappers (such as :class:`~plasmax.wrappers.ActionRescaleWrapper` and
 :class:`~plasmax.wrappers.TruncationWrapper`).
 
 The task: hold three plasma scalars (βp, q95, li) at sampled targets by steering
-6 engineering actuators (Ip + plasma shape). Adapted from NeoRL2's
+6 engineering actuators (I_p + plasma shape). Adapted from NeoRL2's
 ``FusionEnv`` reset/step/_predict0d with continuous physical actuator inputs for
 backpropagation, minus the h89/h98/wmhd diagnostics (which feed neither the
 observation nor the reward).
 
-Observation (15): ``[Ip, Elon, Up.Tri, Lo.Tri, In.Mid, Out.Mid, βp, q95, li,
+Observation (15): ``[I_p, Elon, Up.Tri, Lo.Tri, In.Mid, Out.Mid, βp, q95, li,
 βp*, q95*, li*, Pnb1a, Pnb1b, Pnb1c]`` (``*`` = target). Action (6) in physical
-engineering units -> ``[Ip, Elon, Up.Tri, Lo.Tri, In.Mid, Out.Mid]``. Reward:
+engineering units -> ``[I_p, Elon, Up.Tri, Lo.Tri, In.Mid, Out.Mid]``. Reward:
 ``-log(RMS((pred - target)/[0.2, 0.5, 0.05]))``.
 """
 
@@ -178,7 +178,7 @@ def _steady_features(inputs: jax.Array) -> jax.Array:
 
 
 def _bpw_features(beta_n: jax.Array, inputs: jax.Array) -> jax.Array:
-    """8-vector for the β-power head: ``[βn, Ip, Bt, R, a, Elon, Up.Tri, Lo.Tri]``."""
+    """8-vector for the β-power head: ``[βn, I_p, Bt, R, a, Elon, Up.Tri, Lo.Tri]``."""
     arr = jnp.concatenate([beta_n[None], inputs[BPW_IN_IDX]])
     rin, rout = arr[3], arr[4]
     return arr.at[3].set(0.5 * (rin + rout)).at[4].set(0.5 * (rout - rin))
