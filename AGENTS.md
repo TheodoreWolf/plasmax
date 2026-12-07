@@ -200,7 +200,7 @@ environment/backend/variant matrix. Do not duplicate that full matrix in the
 pytest integration suite.
 
 `tests/env_trajectory_test.py` is the fast test suite for
-`benchmarks/env_trajectory.py`; it must never execute the real 126-case
+`benchmarks/env_trajectory.py`; it must never execute the real 134-case
 trajectory matrix. Use synthetic reports and mocked environments there to test
 case selection, incremental output, failures, JSON validation, comparisons,
 Markdown summaries, baselines, and seven-shard merging. Run real trajectories

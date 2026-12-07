@@ -34,15 +34,13 @@ _ENV_ALIASES = {
     for device, scenarios in (
         ("iter", ("baseline", "hybrid", "advanced")),
         ("sparc", ("prd", "reduced_field")),
+        ("step", ("spp_001_ec_hd",)),
     )
     for scenario in scenarios
     for phase in ("rampup", "flattop", "rampdown")
 }
 _ENV_ALIASES.update(
     {
-        "step/spp_001_ec_hd/flattop": (
-            CONFIGS_DIR / "envs" / "step" / "spp_001_ec_hd" / "flattop.yaml"
-        ),
         "mock/circular/smoke": (
             CONFIGS_DIR / "envs" / "mock" / "circular" / "smoke.yaml"
         ),
@@ -64,16 +62,16 @@ _BACKEND_ALIASES = {
     )
 }
 
-# Env-backend compatibility, keyed by the env address. ITER and SPARC span the
-# (device, scenario, phase) grid: scenarios x 3 phases. A missing key means that
-# (device, scenario, phase) combination does not exist.
+# Env-backend compatibility, keyed by the env address. ITER, SPARC, and STEP
+# span the (device, scenario, phase) grid: scenarios x 3 phases. A missing key
+# means that (device, scenario, phase) combination does not exist.
 _VALID_ENV_BACKEND_COMBOS = MappingProxyType(
     {
         env: (
             frozenset()
             if env == "kstar_worldmodel"
             else frozenset({"bohm_gyrobohm_step", "tglfnn_spherical"})
-            if env == "step/spp_001_ec_hd/flattop"
+            if env.startswith("step/")
             else frozenset({"mock"})
             if env == "mock/circular/smoke"
             else _STANDARD_BACKENDS

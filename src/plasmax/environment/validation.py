@@ -159,6 +159,11 @@ def validate_physics_randomization(
                 f"physics_randomization path {path!r} is not configured."
             ) from e
         if isinstance(node, interpolated_param_1d.TimeVaryingScalar):
+            if np.asarray(node.value).size > 1 and float(node.get_value(0.0)) == 0.0:
+                raise ValueError(
+                    f"physics_randomization path {path!r} is a time-varying "
+                    "schedule with a zero t=0 nominal value and cannot be scaled."
+                )
             continue
         node_array = np.asarray(node)
         if node_array.shape or not np.issubdtype(node_array.dtype, np.floating):

@@ -34,7 +34,9 @@ _EXPECTED_TASKS: dict[str, str] = {
     "sparc/reduced_field/rampup": "lh_transition",
     "sparc/reduced_field/flattop": "P_diff_MW",
     "sparc/reduced_field/rampdown": "rampdown",
+    "step/spp_001_ec_hd/rampup": "noninductive_ramp",
     "step/spp_001_ec_hd/flattop": "P_diff",
+    "step/spp_001_ec_hd/rampdown": "noninductive_ramp",
     _MOCK_ENV: "P_diff",
     "kstar_worldmodel": "native",
 }

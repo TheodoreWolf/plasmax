@@ -231,7 +231,7 @@ def _write_json(report: env_trajectory.TrajectoryReport, path: Path) -> None:
 
 
 def test_full_case_selection_and_seven_groups() -> None:
-    assert len(env_trajectory.FULL_CASES) == 126
+    assert len(env_trajectory.FULL_CASES) == 134
     assert all(
         backend not in env_trajectory.EXCLUDED_BACKENDS
         for _, backend, _ in env_trajectory.FULL_CASES
@@ -247,7 +247,7 @@ def test_full_case_selection_and_seven_groups() -> None:
         "iter-advanced": 24,
         "sparc-prd": 24,
         "sparc-reduced-field": 24,
-        "step": 4,
+        "step": 12,
         "mock": 2,
     }
     selected = {
@@ -623,7 +623,7 @@ def test_merge_all_seven_shards_and_detect_missing_shard() -> None:
 
     assert merged.complete is True
     assert merged.selection.full_matrix is True
-    assert merged.selection.expected_cases == 126
+    assert merged.selection.expected_cases == 134
     assert set(merged.selection.groups) == set(env_trajectory.GROUPS)
     assert {result.key for result in merged.results} == set(env_trajectory.FULL_CASES)
 

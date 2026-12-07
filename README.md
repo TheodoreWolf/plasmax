@@ -88,7 +88,7 @@ If multiple termination conditions trigger on the same step, precedence is `4 > 
 |---|---|
 | `iter/{baseline,hybrid,advanced}/{rampup,flattop,rampdown}` | `cgm`, `qlknn`, `bohm_gyrobohm`, `tglfnn`, `tglfnn_nr` |
 | `sparc/{prd,reduced_field}/{rampup,flattop,rampdown}` | `cgm`, `qlknn`, `bohm_gyrobohm`, `tglfnn`, `tglfnn_nr` |
-| `step/spp_001_ec_hd/flattop` | `bohm_gyrobohm_step`, `tglfnn_spherical` |
+| `step/spp_001_ec_hd/{rampup,flattop,rampdown}` | `bohm_gyrobohm_step`, `tglfnn_spherical` |
 | `mock/circular/smoke` | `mock` |
 | `kstar_worldmodel` | None; standalone environment |
 
@@ -104,7 +104,7 @@ Registering a new environment or backend can then be done through the `registry.
 
 ## Reward functions
 
-All reward functions are defined and registered in `reward.py` and have the signature `f(state, action, next_state, termination_code) -> reward`. The default reward functions apply penalties for different terminations, where e.g. solver failures are treated differently to constraint violations (disruptions).
+All reward functions are defined and registered in `rewards.py` and have the signature `f(state, action, next_state, termination_code) -> reward`. The default reward functions apply penalties for different terminations, where e.g. solver failures are treated differently to constraint violations (disruptions).
 Some default reward functions in the API are the following.
 
 ```python

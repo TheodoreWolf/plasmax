@@ -32,8 +32,8 @@ main project venv:
 
 The machine descriptions (PF coils, passive structures, and limiter/wall) are
 the vendored FreeGSnke pickles under
-``tools/equilibria/machines/{ITER,SPARC}``. FreeGSnke receives the identical
-limiter contour for both its limiter and wall inputs.
+``tools/equilibria/machines/{ITER,SPARC,STEP}``. FreeGSnke receives the
+identical limiter contour for both its limiter and wall inputs.
 
 Usage::
 
@@ -55,17 +55,24 @@ import tyro
 
 try:
     from .equilibrium_specs import (
+        LEVEL_BLENDS,
         MID_BLEND,
         RAMP_IP_LEVELS_MA,
         STARTUP_SHAPES,
         ip_tag,
     )
+    from .openstep_machine import free_boundary_seed, ids_profiles
 except ImportError:  # Direct execution from tools/equilibria/.
     from equilibrium_specs import (  # type: ignore[no-redef]
+        LEVEL_BLENDS,
         MID_BLEND,
         RAMP_IP_LEVELS_MA,
         STARTUP_SHAPES,
         ip_tag,
+    )
+    from openstep_machine import (  # type: ignore[no-redef]
+        free_boundary_seed,
+        ids_profiles,
     )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +85,7 @@ ScenarioName = Literal[
     "iter_advanced",
     "sparc_prd",
     "sparc_reduced_field",
+    "step_spp_001_ec_hd",
 ]
 
 
@@ -403,6 +411,125 @@ SCENARIOS: dict[str, ScenarioSpec] = {
 }
 
 
+STEP_SCENARIO = "step_spp_001_ec_hd"
+_STEP_TARGET = CONFIGS_DIR / "data" / "STEP_SPP_001_ECHD_ftop.nc"
+_STEP_INVERSE = dict(
+    target_relative_tolerance=1e-4,
+    target_relative_psit_update=1e-3,
+    l2_reg=1e-14,
+    force_up_down_symmetric=True,
+    verbose=True,
+)
+
+
+def _step_target() -> dict[str, Any]:
+    """Up-down symmetric target from the released OpenSTEP EC-HD equilibrium."""
+    import h5py
+
+    with h5py.File(_STEP_TARGET) as data:
+        ids = data["equilibrium/0"]
+        r = ids["time_slice.boundary.outline.r"][0][:-1]
+        z = ids["time_slice.boundary.outline.z"][0][:-1]
+        fvac = float(ids["vacuum_toroidal_field.r0"][()]) * float(
+            ids["vacuum_toroidal_field.b0"][0]
+        )
+        # Drop psi_n < 0.03 where the JETTO export zeroes p' near the axis.
+        profiles = ids_profiles(ids, min_psi_n=0.03)
+    upper, lower = int(np.argmax(z)), int(np.argmin(z))
+    rx, zx = 0.5 * (r[upper] + r[lower]), 0.5 * (z[upper] - z[lower])
+    center = np.array([r.mean(), 0.0])
+    theta = np.linspace(0.0, np.pi, 19)
+    rad = _resample_polar(r, z, center, theta) + _resample_polar(r, z, center, -theta)
+    rs, zs = center[0] + 0.5 * rad * np.cos(theta), 0.5 * rad * np.sin(theta)
+    return {
+        **profiles,
+        "isoflux": [[[*rs, *rs[1:-1], rx, rx], [*zs, *-zs[1:-1], zx, -zx]]],
+        "nulls": [[rx, rx], [zx, -zx]],
+        "fvac": fvac,
+    }
+
+
+def _generate_step(args: Args) -> None:
+    """Seed from EB-CC free-boundary currents, then solve EC-HD top-down."""
+    from freegs4e.equilibrium import PsiGuessParabolicJtor
+    from freegsnke import GSstaticsolver, build_machine, equilibrium_update, jtor_update
+    from freegsnke.inverse import Inverse_optimizer
+
+    levels = RAMP_IP_LEVELS_MA[STEP_SCENARIO]
+    startup = StartupShape(**STARTUP_SHAPES[STEP_SCENARIO])
+    target, seed = _step_target(), free_boundary_seed()
+    machine = args.machine_dir / "STEP"
+    limiter = str(machine / "STEP_limiter.pickle")
+    tokamak = build_machine.tokamak(
+        active_coils_path=str(machine / "STEP_active_coils.pickle"),
+        limiter_path=limiter,
+        wall_path=limiter,
+    )
+    eq = equilibrium_update.Equilibrium(
+        tokamak=tokamak,
+        psi=PsiGuessParabolicJtor(3.6, 0.0, 2.0, 5.9, seed["Ip"]),
+        Rmin=1.2,
+        Rmax=7.0,
+        Zmin=-9.0,
+        Zmax=9.0,
+        nx=129,
+        ny=257,
+    )
+    for circuit, current in seed["currents"].items():
+        eq.tokamak.set_coil_current(circuit, current)
+    solver = GSstaticsolver.NKGSsolver(eq)
+
+    def profiles(ip_ma: float, source: dict[str, Any] = target) -> Any:
+        return jtor_update.GeneralPprimeFFprime(
+            eq=eq,
+            Ip=ip_ma * 1e6,
+            fvac=target["fvac"],
+            psi_n=source["psi_n"],
+            pprime_data=source["pprime"],
+            ffprime_data=source["ffprime"],
+        )
+
+    def solve(ip_ma: float, isoflux: list, nulls: Any) -> None:
+        constrain = Inverse_optimizer(null_points=nulls, isoflux_set=np.array(isoflux))
+        solver.inverse_solve(
+            eq=eq, profiles=profiles(ip_ma), constrain=constrain, **_STEP_INVERSE
+        )
+        if not (
+            solver.relative_change <= _STEP_INVERSE["target_relative_tolerance"]
+            and solver.rel_psit_updates[-1]
+            <= _STEP_INVERSE["target_relative_psit_update"]
+        ):
+            raise RuntimeError(
+                f"STEP {ip_ma:g} MA failed to converge "
+                f"({solver.relative_change:.3g}, {solver.rel_psit_updates[-1]:.3g})"
+            )
+        limited = bool(getattr(eq._profiles, "flag_limiter", False))
+        out = args.out_dir / f"{STEP_SCENARIO}_{ip_tag(ip_ma)}.eqdsk"
+        _write_eqdsk(eq, out, f"STEP SPP-001 @ {ip_ma:.2f} MA", pinned=limited)
+        kind = "limited" if limited else "diverted"
+        print(f"  {ip_ma:.2f} MA ({kind}): {_summarize(eq)}  -> {out.name}")
+
+    print(f"\n=== {STEP_SCENARIO}: OpenSTEP SPP-001 EC-HD — {levels} MA ===")
+    solver.solve(
+        eq=eq,
+        profiles=profiles(seed["Ip"] / 1e6, seed),
+        constrain=None,
+        target_relative_tolerance=1e-5,
+        max_solving_iterations=300,
+        force_up_down_symmetric=True,
+    )
+    solve(levels[-1], target["isoflux"], target["nulls"])
+    blends = [
+        (ip_ma, _blend_mid_targets(eq, startup, frac))
+        for ip_ma, frac in zip(levels[:-1], LEVEL_BLENDS[STEP_SCENARIO], strict=True)
+    ]
+    for ip_ma, (isoflux, nulls) in reversed(blends):
+        scale = ip_ma * 1e6 / eq.plasmaCurrent()
+        eq.tokamak.set_all_coil_currents(scale * eq.tokamak.getCurrentsVec())
+        eq.plasma_psi = scale * eq.plasma_psi
+        solve(ip_ma, isoflux, nulls)
+
+
 def _build_profiles(spec: ScenarioSpec, eq: Any) -> Any:
     """Construct the FreeGSnke profile object for ``spec`` bound to ``eq``."""
     from freegsnke import jtor_update
@@ -603,12 +730,15 @@ class Args:
     out_dir: Path = CONFIGS_DIR / "data"
     """Directory the .eqdsk files are written to."""
     machine_dir: Path = Path(__file__).resolve().parent / "machines"
-    """Root holding the vendored {ITER,SPARC} machine-config pickles."""
+    """Root holding the vendored {ITER,SPARC,STEP} machine-config pickles."""
 
 
 def main(args: Args) -> None:
-    names = list(SCENARIOS) if args.scenario == "all" else [args.scenario]
+    names = [*SCENARIOS, STEP_SCENARIO] if args.scenario == "all" else [args.scenario]
     for name in names:
+        if name == STEP_SCENARIO:
+            _generate_step(args)
+            continue
         spec = SCENARIOS[name]
         levels = RAMP_IP_LEVELS_MA[name]
         print(f"\n=== {name}: {spec.label} — {len(levels)} Ip levels {levels} MA ===")
