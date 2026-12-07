@@ -27,7 +27,7 @@ from torax._src.output_tools import post_processing
 from torax._src.physics import formulas
 from torax._src.torax_pydantic import interpolated_param_1d, model_config
 
-from plasmax.control import ControlInputs, _ControlInputsApplier, _PhysicsParamsApplier
+from plasmax.control import ControlInputs, ControlInputsApplier, PhysicsParamsApplier
 from plasmax.environment import initialization as initialization_lib
 from plasmax.environment import schema as scenario_models
 from plasmax.environment import validation as environment_validation
@@ -338,7 +338,7 @@ class _ToraxDynamics:
                 "numerics.fixed_dt defines the physical control interval and "
                 "cannot be physics-randomized"
             )
-        self._applier = _ControlInputsApplier(self._actuators)
+        self._applier = ControlInputsApplier(self._actuators)
         # Physics-randomization paths. Set before _compute_reset, which seeds
         # EnvState.phys_params with nominal values for a stable pytree shape.
         self._physics_specs = dict(physics_randomization)
@@ -353,7 +353,7 @@ class _ToraxDynamics:
         self._physics_nominals = {
             path: _nominal_value(path) for path in self._phys_paths
         }
-        self._phys_applier = _PhysicsParamsApplier(self._phys_paths)
+        self._phys_applier = PhysicsParamsApplier(self._phys_paths)
 
         self._state_noise_config: dict[str, float] = state_noise_config
         self._state_noise_names = tuple(self._state_noise_config)

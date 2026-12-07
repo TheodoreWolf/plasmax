@@ -28,6 +28,9 @@ _NAMED_REWARDS = (
     rewards_lib.W_thermal,
     rewards_lib.rampdown,
     rewards_lib.lh_transition,
+    functools.partial(
+        rewards_lib.noninductive_ramp, ip_reference=((0.0, 10.0), (1.0e6, 2.0e6))
+    ),
 )
 
 
@@ -446,15 +449,80 @@ class LHTransitionRewardTest:
         )
 
 
-def test_lh_transition_binds_the_environment_rampup_duration():
-    env = RealisticWrappers(
-        make("sparc/prd/rampup", "bohm_gyrobohm", reward="lh_transition")
-    )
+@pytest.mark.parametrize("reward", ["lh_transition", rewards_lib.lh_transition])
+def test_lh_transition_binds_the_environment_rampup_duration(reward):
+    env = RealisticWrappers(make("sparc/prd/rampup", "bohm_gyrobohm", reward=reward))
     reward_fn = env.unwrapped._dynamics._reward_fn
 
     assert isinstance(reward_fn, functools.partial)
     assert reward_fn.func is rewards_lib.lh_transition
     assert reward_fn.keywords == {"t_final": 10.0}
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_noninductive_ramp_error_is_relative_to_the_schedule_peak(sign: float) -> None:
+    state = _make_env_state()
+    t, ip = float(state.plasma.t), float(state.plasma.Ip)
+
+    def score(offset: float) -> float:
+        # The schedule passes through ip + offset at t and peaks at 2 ip.
+        reference = ((t, t + 1.0), (ip + offset, 2.0 * ip))
+        value = float(
+            rewards_lib.noninductive_ramp(
+                state, state.prev_action, state, jnp.int32(-1), ip_reference=reference
+            )
+        )
+        return value - 1.0 / value  # invert squareplus
+
+    # A 0.2 ip miss is a 0.1 relative error of the 2 ip peak: a unit score loss.
+    np.testing.assert_allclose(
+        score(0.0) - score(sign * 0.2 * ip), 1.0, rtol=0.0, atol=1e-6
+    )
+
+
+def test_noninductive_ramp_li3_barrier_scales_with_elongation() -> None:
+    base = _with_grid_q_min(_with_postout(_make_env_state(), fgw_n_e_line_avg=0.5), 4.0)
+    t, ip = float(base.plasma.t), float(base.plasma.Ip)
+    reference = ((t, t + 1.0), (ip, ip))
+
+    def reward_at(kappa: float, li3: float) -> float:
+        geo = dataclasses.replace(
+            base.plasma.geo,
+            elongation_face=jnp.full_like(base.plasma.geo.elongation_face, kappa),
+        )
+        sim = dataclasses.replace(base.plasma.sim, geometry=geo)
+        state = _with_postout(
+            dataclasses.replace(base, plasma=dataclasses.replace(base.plasma, sim=sim)),
+            li3=li3,
+        )
+        return float(
+            rewards_lib.noninductive_ramp(
+                state,
+                state.prev_action,
+                state,
+                jnp.int32(-1),
+                ip_reference=reference,
+            )
+        )
+
+    # Startup (kappa=2.0 -> limit 0.8) permits li3=0.6 but penalizes 0.85.
+    assert reward_at(2.0, 0.6) > 0.9
+    assert reward_at(2.0, 0.85) < 0.3
+    # Flat-top (kappa=2.9 -> limit 0.4) permits li3=0.3 but penalizes 0.45.
+    assert reward_at(2.9, 0.3) > 0.9
+    assert reward_at(2.9, 0.45) < 0.2
+
+
+@pytest.mark.parametrize(
+    "reward", [None, "noninductive_ramp", rewards_lib.noninductive_ramp]
+)
+def test_noninductive_ramp_binds_the_environment_ip_schedule(reward):
+    env = make("step/spp_001_ec_hd/rampup", "bohm_gyrobohm_step", reward=reward)
+    reward_fn = env.unwrapped._dynamics._reward_fn
+
+    assert isinstance(reward_fn, functools.partial)
+    assert reward_fn.func is rewards_lib.noninductive_ramp
+    assert reward_fn.keywords == {"ip_reference": ((0.0, 1500.0), (2.0e6, 2.123e7))}
 
 
 class ResolveRewardFnTest:

@@ -490,6 +490,40 @@ references:
       axis_temperature_keV: 1.0
       edge_temperature_keV: 0.1
 
+  step_cold_2ma:
+    machine: step
+    scenario: spp_001_ec_hd
+    anchor: cold
+    kind: constrained
+    confidence: medium
+    sources:
+    - title: OpenSTEP SPP-001 EC-HD flat-top IMAS state
+      url: https://github.com/ukaea/OpenSTEP/blob/v1.0/ec-hd/ftop/STEP_SPP_001_ECHD_ftop.nc
+      doi: 10.14468/07jt-s540
+      revision: v1.0; commit 60b0ec2f6a036b9dc6a79dd52e9a20dec24c9930
+      sha256: 64fe9e0d7f634be8ce4b748c08090ecdca2a4a5212473fb5a2c33cb2b6fd4bad
+      license: CC-BY-4.0
+      redistribution: vendored
+      local_path: data/STEP_SPP_001_ECHD_ftop.nc
+    extraction:
+      method: constrained_template
+      grid: TORAX profile endpoints with Ohmic nu-formula psi
+      notes:
+      - Cold anchor is a 2 MA L-mode template at the solenoid hand-off, not a backend-relaxed state.
+      - psi carries TORAX's Ohmic current j ~ (1 - rho^2)^nu (nu = 1, the TORAX default) on the 2 MA FreeGSnke geometry; that equilibrium's own broad current is not sustained by the cold edge under zero loop voltage.
+      - Composition is the released flat-top composition.
+    profile_sha256: ca29f68f5ad9283631adf9e7f6fdf6ea06efc11ef50416639aea7981f535d52c
+    artifacts:
+      data/step_spp_001_ec_hd_ip020.eqdsk: 2f7dd3940fea783bd33ee11f8bcefe641fe77ba95fae4991a1bcad6a2f5f0301
+    locked_paths:
+    - initialization
+    - actuators
+    targets:
+      Ip_A: 2.0e+6
+      f_GW: 0.62
+      axis_temperature_keV: 1.0
+      edge_temperature_keV: 0.1
+
   step_hot_openstep_v1_4_2:
     machine: step
     scenario: spp_001_ec_hd
@@ -516,13 +550,14 @@ references:
       grid: OpenSTEP IMAS profiles and equilibrium imported by TORAX at n_rho=25
       notes:
       - The released IMAS state is used without backend relaxation.
+      - The flat-top uses the released IMAS geometry. Ramp-down applies the same hot profiles to the symmetric 21.23 MA FreeGSnke equilibrium and imposes the initial current at the boundary.
       - TORAX v1.4.2 pedestal targets, current-efficiency and BgB settings are retained; default pellet fuelling is reduced following the issue 19 diagnostics.
       - Controller dynamics retain the prescribed pedestal targets but enforce them through adaptive transport rather than hidden sources/sinks.
     profile_sha256: 587ff34913d0b076d99eb081fe9ecb7af9817c0df51cad1768f9ae3bfde9bae3
     artifacts:
       data/STEP_SPP_001_ECHD_ftop.nc: 64fe9e0d7f634be8ce4b748c08090ecdca2a4a5212473fb5a2c33cb2b6fd4bad
+      data/step_spp_001_ec_hd_ip212.eqdsk: 52239e3939591b5d23f6f3c7f527a195252ab8895c7e6697a435224badcd0513
     locked_paths:
-    - torax._imas_init
     - initialization
     - torax.plasma_composition
     - torax.geometry

@@ -119,3 +119,17 @@ class ValidatePhysicsRandomizationTest:
                 },
                 self._provider,
             )
+
+    def test_time_varying_schedule_with_zero_t0_rejected(self):
+        provider = _provider(
+            extra_config={"numerics": {"resistivity_multiplier": {0.0: 0.0, 10.0: 2.0}}}
+        )
+        with pytest.raises(ValueError, match="zero t=0 nominal"):
+            validate_physics_randomization(
+                {
+                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
+                        relative=(0.8, 1.2)
+                    )
+                },
+                provider,
+            )

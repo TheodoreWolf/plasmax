@@ -303,10 +303,12 @@ def test_phase_snapshot_is_resolved_on_final_config(
         ("iter/advanced", 6.0),
         ("sparc/prd", 1.0),
         ("sparc/reduced_field", 1.0),
+        ("step/spp_001_ec_hd", 1.0),
     ],
 )
 def test_rampup_profiles_are_entirely_cold(scenario: str, axis: float) -> None:
-    config = parse_env_and_backend(f"{scenario}/rampup", "bohm_gyrobohm")
+    backend = "bohm_gyrobohm_step" if scenario.startswith("step/") else "bohm_gyrobohm"
+    config = parse_env_and_backend(f"{scenario}/rampup", backend)
     state = load_initialization(config.initialization, kind="torax")
     assert isinstance(state, ToraxInitialization)
     rho = np.asarray(state.grid.rho_norm)

@@ -1,0 +1,52 @@
+# STEP SPP-001 EC-HD — non-inductive ramp-down. Public label `step/spp_001_ec_hd/rampdown`.
+#
+# Starts from the released OpenSTEP flat-top state and brings Ip down to the
+# ~2 MA solenoid hand-off without inductive drive (zero LCFS loop voltage,
+# base.yaml): the current falls only as the controller withdraws ECCD and the
+# bootstrap current decays, against the back-EMF. The Ip schedule is the
+# reward's linear reference, not a prescribed current: TORAX uses only its t=0
+# value under this boundary condition. Disruptions above 2 MA must be avoided.
+#
+# Geometry:  the ramp-up FreeGSnke equilibria in reverse (21.23 / 12 / 5 / 2 MA).
+#            TORAX takes one geometry type per run, so the flat-top state is
+#            reset on the 21.23 MA FreeGSnke equilibrium, not the released IMAS
+#            one; the reset re-imposes Ip at the LCFS.
+# Episode:   t_final = 2100 s, the ~35 min of UKAEA's JETTO non-inductive
+#            ramp-down studies; fixed_dt = 0.1 s -> 21000 steps.
+# Edge and pedestal values fall linearly from the flat-top values; these
+#            schedules are task assumptions, not released data.
+phase: rampdown
+reset_reference: step_hot_openstep_v1_4_2
+
+initialization: ${DATA_DIR}/initializations/step/spp_001_ec_hd/hot.yaml
+
+task:
+  reward: noninductive_ramp
+
+torax:
+  profile_conditions:
+    Ip: {0: 2.123e+7, 2100: 2.0e+6}
+    T_i_right_bc: {0: 0.4, 2100: 0.1}
+    T_e_right_bc: {0: 0.16, 2100: 0.1}
+    n_e_right_bc: {0: 4.014e+19, 2100: 8.0e+18}
+  numerics:
+    t_final: 2100.0
+  geometry:
+    geometry_type: eqdsk
+    cocos: 7
+    # Largest value (to 1e-4) at which TORAX closes every contour of all four
+    # FreeGSnke equilibria; the files remain unchanged.
+    last_surface_factor: 0.9852
+    geometry_configs:
+      0.0: {geometry_file: step_spp_001_ec_hd_ip212.eqdsk}
+      1008.0: {geometry_file: step_spp_001_ec_hd_ip120.eqdsk}   # 12 MA
+      1772.0: {geometry_file: step_spp_001_ec_hd_ip050.eqdsk}   # 5 MA
+      2100.0: {geometry_file: step_spp_001_ec_hd_ip020.eqdsk}
+  pedestal:
+    T_i_ped: {0: 4.0, 2100: 0.5}
+    T_e_ped: {0: 5.0, 2100: 0.5}
+    n_e_ped: {0: 6.0e+19, 2100: 1.0e+19}
+actuators:
+- {name: P_eccd, low: 0.0, high: 3.0e+08, max_delta: 2.0e+07, init: 1.5e+08}
+- {name: rho_eccd, low: 0.3, high: 0.7, max_delta: 0.05, init: 0.3384}
+- {name: pellet_rate, low: 1e+20, high: 5e+22, max_delta: 5e+20, init: 1.0e+20}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import warnings
 
 from envelope import Environment
 
@@ -59,7 +60,9 @@ def _build_env(
     """Build the bare environment from a validated configuration."""
     resolved_reward = cfg.task.reward if reward is None else reward
     reward_fn = rewards_lib.resolve_reward_fn(resolved_reward)
-    if resolved_reward == "lh_transition":
+    # TODO(theo): we might have to move reward_fn to be classes so we can
+    # pass configs to the reward function more cleanly.
+    if reward_fn is rewards_lib.lh_transition:
         # Ramp-up lengths differ substantially (e.g. 10 s SPARC, 60 s ITER
         # baseline, 100 s ITER hybrid/advanced). Bind the reward's elapsed-time
         # normalization to the loaded scenario instead of its historical 100 s
@@ -67,6 +70,14 @@ def _build_env(
         reward_fn = functools.partial(
             rewards_lib.lh_transition,
             t_final=float(cfg.torax.numerics.t_final),
+        )
+    elif reward_fn is rewards_lib.noninductive_ramp:
+        # Under a loop-voltage boundary condition TORAX uses Ip only as the
+        # initial current; its schedule is the task's reference trajectory.
+        ip = cfg.torax.profile_conditions.Ip
+        reward_fn = functools.partial(
+            rewards_lib.noninductive_ramp,
+            ip_reference=(tuple(map(float, ip.time)), tuple(map(float, ip.value))),
         )
     phase_snapshot = initialization_lib.snapshot_from_initialization(cfg._initial_state)
 
@@ -111,6 +122,13 @@ def make(
     cfg = parse_env_and_backend(env, backend)
     if isinstance(cfg, WorldModelConfig):
         return _load_world_model_env(cfg)
+    parts = env.split("/")
+    if len(parts) == 3 and parts[0] == "step" and parts[2] in {"rampup", "rampdown"}:
+        warnings.warn(
+            "STEP rampup and rampdown environments are still experimental. "
+            "If you find issues, please report them to the developers.",
+            stacklevel=2,
+        )
     return _build_env(cfg, reward=reward)
 
 

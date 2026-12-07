@@ -1,0 +1,55 @@
+# STEP SPP-001 EC-HD — non-inductive ramp-up. Public label `step/spp_001_ec_hd/rampup`.
+#
+# STEP's small solenoid only initiates the plasma, so the episode starts at the
+# ~2 MA hand-off and the controller must drive Ip to the 21.23 MA flat-top with
+# ECCD and bootstrap current alone (zero LCFS loop voltage, base.yaml). The Ip
+# schedule is the reward's linear reference, not a prescribed current: TORAX
+# uses only its t=0 value under this boundary condition.
+#
+# Initial state: constructed 2 MA L-mode template (cold.yaml), not released
+#            data.
+# Geometry:  FreeGSnke equilibria on the OpenSTEP SPP-001 PF set at 2 / 5 / 12 /
+#            21.23 MA, keyed to the reference schedule, all up-down symmetric:
+#            2 MA is limited on the inboard wall, 5 MA is a double null three
+#            quarters of the way to the flat-top shape, and 12 MA holds it.
+# Episode:   t_final = 1500 s, the horizon of UKAEA's optimised non-inductive
+#            ramp-up trajectories; fixed_dt = 0.1 s -> 15000 steps.
+# Edge and pedestal values rise linearly to the flat-top values; these
+#            schedules are task assumptions, not released data.
+phase: rampup
+reset_reference: step_cold_2ma
+
+initialization: ${DATA_DIR}/initializations/step/spp_001_ec_hd/cold.yaml
+
+task:
+  reward: noninductive_ramp
+
+torax:
+  profile_conditions:
+    Ip: {0: 2.0e+6, 1500: 2.123e+7}
+    T_i_right_bc: {0: 0.1, 1500: 0.4}
+    T_e_right_bc: {0: 0.1, 1500: 0.16}
+    n_e_right_bc: {0: 8.0e+18, 1500: 4.014e+19}
+  numerics:
+    t_final: 1500.0
+  geometry:
+    geometry_type: eqdsk
+    cocos: 7
+    # Largest value (to 1e-4) at which TORAX closes every contour of all four
+    # FreeGSnke equilibria; the files remain unchanged.
+    last_surface_factor: 0.9852
+    geometry_configs:
+      0.0: {geometry_file: step_spp_001_ec_hd_ip020.eqdsk}
+      234.0: {geometry_file: step_spp_001_ec_hd_ip050.eqdsk}    # 5 MA
+      780.0: {geometry_file: step_spp_001_ec_hd_ip120.eqdsk}    # 12 MA
+      1500.0: {geometry_file: step_spp_001_ec_hd_ip212.eqdsk}
+  pedestal:
+    T_i_ped: {0: 0.5, 1500: 4.0}
+    T_e_ped: {0: 0.5, 1500: 5.0}
+    n_e_ped: {0: 1.0e+19, 1500: 6.0e+19}
+# Start at 20 MW. With Bohm-GyroBohm transport, holding the flat-top ECCD
+# power (150 MW) from the 2 MA reset drives q_min below 0.8 in about 30 s.
+actuators:
+- {name: P_eccd, low: 0.0, high: 3.0e+08, max_delta: 2.0e+07, init: 2.0e+07}
+- {name: rho_eccd, low: 0.3, high: 0.7, max_delta: 0.05, init: 0.3384}
+- {name: pellet_rate, low: 1e+20, high: 5e+22, max_delta: 5e+20, init: 1.0e+20}

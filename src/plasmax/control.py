@@ -63,9 +63,26 @@ def _scalar_to_time_varying_update(
     )
 
 
+def _scale_time_varying_update(
+    node: interpolated_param_1d.TimeVaryingScalar,
+    value: jax.Array,
+) -> interpolated_param_1d.TimeVaryingScalarUpdate:
+    """Scale a multi-point schedule relative to its t=0 nominal value."""
+    dtype = jax_utils.get_dtype()
+    t0 = jnp.asarray(0.0, dtype=dtype)
+    scale = jnp.asarray(value, dtype=dtype) / jnp.asarray(
+        node.get_value(t0), dtype=dtype
+    )
+    return interpolated_param_1d.TimeVaryingScalarUpdate(
+        value=jnp.asarray(node.value, dtype=dtype) * scale,
+    )
+
+
 def _apply_scalar_overrides(
     provider: build_runtime_params.RuntimeParamsProvider,
     items: Iterable[tuple[str, jax.Array]],
+    *,
+    preserve_schedules: bool = False,
 ) -> build_runtime_params.RuntimeParamsProvider:
     """Builds correctly typed scalar replacements and applies them.
 
@@ -78,7 +95,10 @@ def _apply_scalar_overrides(
     for path, value in items:
         node = provider.get_node_from_path(path)
         if isinstance(node, interpolated_param_1d.TimeVaryingScalar):
-            overrides[path] = _scalar_to_time_varying_update(value)
+            if preserve_schedules and node.value.shape[0] > 1:
+                overrides[path] = _scale_time_varying_update(node, value)
+            else:
+                overrides[path] = _scalar_to_time_varying_update(value)
         else:
             overrides[path] = jnp.asarray(value, dtype=jnp.asarray(node).dtype)
     if not overrides:
@@ -86,7 +106,7 @@ def _apply_scalar_overrides(
     return provider.update_provider_from_mapping(overrides)
 
 
-class _ControlInputsApplier:
+class ControlInputsApplier:
     """Applies named actuator values to a ``RuntimeParamsProvider``.
 
     Provider-independent: built once from the actuator field names, then called
@@ -113,12 +133,13 @@ class _ControlInputsApplier:
         return _apply_scalar_overrides(provider, items)
 
 
-class _PhysicsParamsApplier:
+# TODO: used in core.py: not private
+class PhysicsParamsApplier:
     """Overrides transition-specific physics params by provider dot-path.
 
     Unlike actuators (named and rate-limited), these are sampled independently
     for each transition. Provider-independent like
-    :class:`_ControlInputsApplier`; paths are validated once at env construction by
+    :class:`ControlInputsApplier`; paths are validated once at env construction by
     :func:`plasmax.environment.validation.validate_physics_randomization`.
     """
 
@@ -131,7 +152,9 @@ class _PhysicsParamsApplier:
         provider: build_runtime_params.RuntimeParamsProvider,
     ) -> build_runtime_params.RuntimeParamsProvider:
         return _apply_scalar_overrides(
-            provider, ((path, phys_params[path]) for path in self._paths)
+            provider,
+            ((path, phys_params[path]) for path in self._paths),
+            preserve_schedules=True,
         )
 
 

@@ -1,0 +1,39 @@
+OpenSTEP-derived STEP SPP-001 EC-HD ramp equilibria notice
+==========================================================
+
+Assets
+  step_spp_001_ec_hd_ip020.eqdsk
+  step_spp_001_ec_hd_ip050.eqdsk
+  step_spp_001_ec_hd_ip120.eqdsk
+  step_spp_001_ec_hd_ip212.eqdsk
+
+Upstream dataset
+  OpenSTEP: public data release of the STEP Prototype Powerplant scenario
+  SPP-001 (UKAEA, 2025), DOI https://doi.org/10.14468/07jt-s540
+
+Upstream sources
+  - ec-hd/ftop/STEP_SPP_001_ECHD_ftop.nc
+    commit 60b0ec2f6a036b9dc6a79dd52e9a20dec24c9930
+  - eb-cc/freeboundary/STEP_SPP_001_EBCC_freeboundary.nc
+    commit 60b0ec2f6a036b9dc6a79dd52e9a20dec24c9930
+  - wall/STEP_SPP_001_wall.nc
+    commit a00624360a7c3c8020208415e822d932119071bc
+
+Modification status
+  Adapted from OpenSTEP by plasmax (tools/equilibria/openstep_machine.py and
+  tools/equilibria/generate_equilibrium.py): the 14 released PF coils are wired
+  as 7 up/down series pairs without passive structures, the first-wall contour
+  is used as the limiter, and up-down-symmetric FreeGSnke equilibria are solved
+  at 2.0, 5.0, 12.0, and 21.23 MA.
+
+License
+  Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Upstream license text:
+  https://github.com/ukaea/OpenSTEP/blob/v1.0/LICENSE.txt
+
+Attribution
+  Brown, T., Casson, F., Hudoba, A., Marsden, S., Tholerus, E., Wilson, T.,
+  and The STEP team (2025). OpenSTEP: public data release of the STEP
+  Prototype Powerplant scenario SPP-001. Dataset. UKAEA.
+  https://doi.org/10.14468/07jt-s540

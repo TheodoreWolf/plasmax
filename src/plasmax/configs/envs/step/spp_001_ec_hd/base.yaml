@@ -1,0 +1,63 @@
+# STEP SPP-001 EC-HD — phase-shared base.
+#
+# Physics common to the ramp-up, flat-top, and ramp-down phases. Every phase is
+# fully non-inductive, as STEP plans above its ~2 MA solenoid start-up: the LCFS
+# loop voltage is zero and Ip is driven only by ECCD and bootstrap current.
+# `profile_conditions.Ip` is therefore the initial current; in the ramp
+# phases its schedule is also the reward's reference. Each phase file overlays
+# its Ip schedule, initialization, boundary conditions, horizon, geometry,
+# pedestal targets, and actuators. Device-level config (IMAS geometry plumbing,
+# observations, disruption) is inherited from tokamaks/step.yaml.
+#
+# Device:    STEP prototype (compact, high-field, spherical tokamak).
+# Reference: Tholerus et al., Nucl. Fusion 2024 (10.1088/1741-4326/ad6ea2);
+#            OpenSTEP data release (DOI 10.14468/07jt-s540);
+#            TORAX step_flattop_bgb.py example.
+tokamak: step
+scenario: spp_001_ec_hd
+
+torax:
+  profile_conditions:
+    use_v_loop_lcfs_boundary_condition: true
+    v_loop_lcfs: 0.0
+  numerics:
+    resistivity_multiplier: 1.0
+    min_rho_norm: 0.015
+    evolve_ion_heat: true
+    evolve_electron_heat: true
+    evolve_current: true
+    evolve_density: true
+  sources:
+    ohmic: {}
+    fusion: {}
+    ei_exchange: {}
+    impurity_radiation:
+      model_name: P_in_scaled_flat_profile
+      fraction_P_heating: 0.7
+    ecrh:
+      # The released EC deposition is distributed. The controllable model is a
+      # single Gaussian whose volume-weighted centroid and width match the
+      # released profile; it is calibrated at the released 150 MW operating
+      # point but is not a launcher-resolved replay.
+      gaussian_location: 0.3384
+      gaussian_width: 0.1704
+      P_total: 1.5e+08
+      # Exact current-drive efficiency from TORAX v1.4.2.
+      current_drive_efficiency: 0.14
+    pellet:
+      # Gaussian moment match to the released pellet deposition profile.
+      pellet_deposition_location: 0.8
+      pellet_width: 0.17
+      # Low-fuelling operating point from the issue #19 diagnostics.
+      S_total: 1.0e+20
+  pedestal:
+    model_name: set_T_ped_n_ped
+    set_pedestal: true
+    # Flat-top values interpolated from the released profiles at
+    # rho_tor_norm = 0.95. Enforce them through adaptive transport, not hidden
+    # particle/energy sources.
+    mode: ADAPTIVE_TRANSPORT
+    rho_norm_ped_top: 0.95
+    T_i_ped: 4.0
+    T_e_ped: 5.0
+    n_e_ped: 6.0e+19

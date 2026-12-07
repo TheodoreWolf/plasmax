@@ -29,7 +29,7 @@ highest-fidelity transport model. Reported results should be cross-checked on
 QLKNN and TGLFNN, and selected reference cases should be checked with the
 nonlinear solver or an offline higher-fidelity model.
 
-ITER and SPARC environment aliases always include an explicit `rampup`,
+ITER, SPARC, and STEP environment aliases always include an explicit `rampup`,
 `flattop`, or `rampdown` phase. A different transport model is always an
 explicit backend choice; models in the same category are alternatives, not
 effects that are added together.
@@ -138,7 +138,7 @@ uses circular geometry with the `mock` constant-transport backend.
 
 | Physics area | Current use | Important limitation |
 |--------------|-------------|----------------------|
-| Magnetic geometry | Time-keyed EQDSK equilibria for ITER/SPARC; IMAS equilibrium for STEP | No self-consistent equilibrium solve; FBT is unused and CHEASE is reference-only. |
+| Magnetic geometry | Time-keyed EQDSK equilibria for ITER/SPARC and the STEP ramps; IMAS equilibrium for the STEP flat-top | No self-consistent equilibrium solve; FBT is unused and CHEASE is reference-only. |
 | Composition and evolved profiles | D–T main-ion mix plus one impurity mixture; evolving Ti, Te, ne, and psi | ITER/SPARC currently use Ne as the single impurity and prescribe Zeff. Heavy-impurity transport is not modelled. |
 | Turbulent transport | Default BgB; optional CGM, QLKNN, and TGLFNN-UKAEA | Surrogates need OOD guards; BgB/CGM require calibration and do not reproduce all gyrokinetic effects. |
 | Neoclassical physics | Redl bootstrap, Sauter conductivity, and Angioni–Sauter transport shared by every ITER/SPARC backend; STEP has one corresponding tokamak-owned stack | These are common plant assumptions, not transport-backend ablations. |

@@ -17,7 +17,7 @@ uv run pytest -m "not integration" tests/
 # Slow specialised integration checks, including the TGLFNN canary.
 uv run pytest -m integration tests/
 
-# Full environment trajectory benchmark (126 cases).
+# Full environment trajectory benchmark (134 cases).
 uv run python benchmarks/env_trajectory.py run
 
 # One of the seven CI trajectory groups.
@@ -65,7 +65,7 @@ tests under its `_archive/` subdirectory are excluded from collection.
 ## Environment trajectory benchmark
 
 The trajectory benchmark is a user-facing diagnostic rather than part of the
-pytest suite. Run the full 126-case matrix with:
+pytest suite. Run the full 134-case matrix with:
 
 ```bash
 uv run python benchmarks/env_trajectory.py run

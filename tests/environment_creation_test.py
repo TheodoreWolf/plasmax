@@ -63,6 +63,9 @@ from plasmax.wrappers import (
 _MOCK_ENV = "mock/circular/smoke"
 _MOCK_BACKEND = "mock"
 _STEP_ENV = "step/spp_001_ec_hd/flattop"
+_STEP_ENVS = frozenset(
+    f"step/spp_001_ec_hd/{phase}" for phase in ("rampup", "flattop", "rampdown")
+)
 _CONVENTIONAL_ENVS = frozenset(
     {
         *(
@@ -139,7 +142,7 @@ class EnvBackendValidatorTest:
         assert len(_CONVENTIONAL_ENVS) == 15
         assert set(ENV_ALIASES) == {
             *_CONVENTIONAL_ENVS,
-            _STEP_ENV,
+            *_STEP_ENVS,
             _MOCK_ENV,
             "kstar_worldmodel",
         }
@@ -151,12 +154,11 @@ class EnvBackendValidatorTest:
         }
         for env in _CONVENTIONAL_ENVS:
             assert matrix[env] == _STANDARD_BACKENDS
-        assert matrix[_STEP_ENV] == frozenset(
-            {"bohm_gyrobohm_step", "tglfnn_spherical"}
-        )
+        for env in _STEP_ENVS:
+            assert matrix[env] == frozenset({"bohm_gyrobohm_step", "tglfnn_spherical"})
         assert matrix[_MOCK_ENV] == frozenset({_MOCK_BACKEND})
         assert matrix["kstar_worldmodel"] == frozenset()
-        assert sum(map(len, matrix.values())) == 78
+        assert sum(map(len, matrix.values())) == 82
 
     def test_compatibility_registry_is_immutable(self):
         assert isinstance(ENV_ALIASES, MappingProxyType)

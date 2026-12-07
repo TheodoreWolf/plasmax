@@ -1,9 +1,8 @@
 # STEP — device-level defaults (compact high-field spherical tokamak).
 #
-# STEP's profiles and composition are exported from OpenSTEP into the scenario's
-# initialization YAML. The NetCDF remains the geometry asset. Shared geometry
-# plumbing, numerics, and the RL interface live here; a scenario sets
-# `tokamak: step` to inherit them.
+# STEP uses OpenSTEP hot profiles and composition. The flat-top reads the
+# released IMAS geometry. The ramps interpolate between FreeGSnke EQDSKs.
+# Each phase inherits the shared numerics and RL interface here.
 
 torax:
   # STEP does not inherit the conventional ITER/SPARC base. Keep its complete
@@ -56,7 +55,7 @@ observations:
     - {name: W_thermal,       scale: 1.0e+8, bounds: [0.0, 2.0e+9]}    # J (STEP ~1 GJ)
     - {name: tau_E,           scale: 1.0,    bounds: [0.0, 20.0]}      # s
     - {name: P_fusion,        scale: 1.0e+8, bounds: [0.0, 5.0e+9]}    # W (STEP ~1.8 GW)
-    - {name: t,               scale: 100.0,  bounds: [0.0, 100.0]}     # s, matches t_final
+    - {name: t,               scale: 2100.0, bounds: [0.0, 2100.0]}    # s, longest phase (ramp-down) t_final
     - {name: Ip,              scale: 1.0e+7, bounds: [0.0, 2.5e+7]}    # A (STEP ~20 MA)
     - {name: q_min,           scale: 3.0,    bounds: [0.0, 10.0]}
     - {name: q95,             scale: 5.0,    bounds: [0.0, 20.0]}

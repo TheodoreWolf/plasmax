@@ -5,8 +5,8 @@ uniformly for every transition. The sample used to produce `s[t+1]` is stored
 in the inner `EnvState.phys_params`; immediately after reset that mapping contains nominal
 values. `OracleWrappers` leaves the nominal configuration in place. Explicit
 `with_physics` updates persist until overwritten or reset. Declare either an
-absolute range or a range relative to the nominal runtime value at `t=0` (all
-shipped targets are time-constant):
+absolute range or a range relative to the nominal runtime value at `t=0`
+(multi-point schedules are scaled proportionally by `value / nominal(t=0)`):
 
 ```yaml
 physics_randomization:

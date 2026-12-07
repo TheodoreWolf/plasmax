@@ -250,6 +250,55 @@ def lh_transition(
     return _terminal_reward(score, termination_code)
 
 
+def _step_li3_limit(state: EnvState) -> jax.Array:
+    """STEP vertical-stability limit: 0.8 at kappa<=2.0, 0.4 at kappa>=2.9."""
+    kappa = state.plasma.geo.elongation_face[-1]
+    return jnp.clip(0.8 - 0.4 * (kappa - 2.0) / 0.9, 0.4, 0.8)
+
+
+# STEP's ramp limits: elongation-dependent li(3) for vertical stability (0.8 at
+# the kappa~2 limited startup, tightening to 0.4 at the kappa~2.9 flat-top),
+# q_min > 2 against MHD, and STEP's 1.1 Greenwald limit. The conventional
+# rampdown barriers (beta_N < 3, li3 < 1.5, q_min > 1) would penalize STEP's
+# nominal beta_N ~4 on every step while never binding where STEP's limits do.
+_NONINDUCTIVE_RAMP_BARRIERS: tuple[RewardFn, ...] = (
+    soft_barrier(lambda s: s.plasma.fgw_n_e_line_avg, 1.1),  # STEP Greenwald limit
+    soft_barrier(
+        lambda s: s.plasma.li3 / _step_li3_limit(s), 1.0
+    ),  # internal inductance
+    soft_barrier(
+        lambda s: _safe_inverse(jnp.min(s.plasma.core.q_face)), 0.5
+    ),  # q_min > 2
+)
+
+
+def noninductive_ramp(
+    state: EnvState,
+    action: jax.Array,
+    next_state: EnvState,
+    termination_code: jax.Array,
+    *,
+    ip_reference: tuple[tuple[float, ...], tuple[float, ...]],
+) -> jax.Array:
+    """Track a reference Ip schedule that only current drive can deliver.
+
+    With a zero LCFS loop voltage, Ip is an outcome of the ECCD and bootstrap
+    currents rather than a prescribed boundary condition, so unlike
+    ``rampdown`` this rewards current progress. ``ip_reference`` is the
+    ``(times, values)`` schedule of ``profile_conditions.Ip``, bound by the
+    factory; the score is the tracking error relative to the schedule's peak,
+    plus STEP's ramp stability barriers.
+    """
+    next_state = _safe_barrier_state(next_state, termination_code)
+    args = (state, action, next_state, termination_code)
+    times, values = (jnp.asarray(points) for points in ip_reference)
+    t = _valid_input(next_state.plasma.t, termination_code)
+    ip = _valid_input(next_state.plasma.Ip, termination_code)
+    error = jnp.abs(ip - jnp.interp(t, times, values)) / jnp.max(values)
+    score = -10.0 * error + sum(b(*args) for b in _NONINDUCTIVE_RAMP_BARRIERS)
+    return _terminal_reward(score, termination_code)
+
+
 _REWARD_ALIASES: dict[str, RewardFn] = {
     "Q_fusion": Q_fusion,
     "beta_N": beta_N,
@@ -258,6 +307,7 @@ _REWARD_ALIASES: dict[str, RewardFn] = {
     "W_thermal": W_thermal,
     "rampdown": rampdown,
     "lh_transition": lh_transition,
+    "noninductive_ramp": noninductive_ramp,
 }
 
 

@@ -14,20 +14,20 @@ The generated `.eqdsk` files are committed, so training never needs this venv.
 
 ```bash
 uv venv tools/equilibria/.venv --python 3.12
-VIRTUAL_ENV=tools/equilibria/.venv uv pip install "freegsnke[freegs4e]" tyro
+VIRTUAL_ENV=tools/equilibria/.venv uv pip install "freegsnke==3.1.1" tyro
 ```
 
-(The `[freegs4e]` extra is required — it provides the GS solver backend and the
-`freegs4e.geqdsk` EQDSK writer.)
+(FreeGSnke 3.1.1 installs the `freegs4e` GS backend and its `freegs4e.geqdsk`
+EQDSK writer; STEP equilibria were generated with this version.)
 
 ## Generate equilibria
 
 ```bash
-# all scenarios -> src/plasmax/configs/data/{iter_baseline,iter_hybrid,iter_advanced,sparc_prd,sparc_reduced_field}_ip*.eqdsk
+# all scenarios -> src/plasmax/configs/data/{iter_*,sparc_*,step_spp_001_ec_hd}_ip*.eqdsk
 tools/equilibria/.venv/bin/python tools/equilibria/generate_equilibrium.py
 
 # a single scenario
-tools/equilibria/.venv/bin/python tools/equilibria/generate_equilibrium.py --scenario iter_hybrid
+tools/equilibria/.venv/bin/python tools/equilibria/generate_equilibrium.py --scenario step_spp_001_ec_hd
 ```
 
 ## Validate (in the main venv)
@@ -42,8 +42,8 @@ physical R0/a/B0/Ip/q — it needs only TORAX, not FreeGSnke.
 ## Notes
 
 - Machine descriptions (PF coils, passive structures, and limiter/wall) are
-  vendored under `tools/equilibria/machines/{ITER,SPARC}` — see that directory's
-  README. The upstream limiter and wall files were byte-identical for both
-  machines, so the generator reuses the retained limiter artifact for both
-  FreeGSnke inputs.
+  vendored under `tools/equilibria/machines/{ITER,SPARC,STEP}` — see that
+  directory's README. `openstep_machine.py` rebuilds the STEP pickles from
+  OpenSTEP; the generator reuses each machine's limiter contour as both
+  limiter and wall.
 - `.venv/` here is git-ignored; recreate it with the commands above.
