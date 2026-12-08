@@ -2,6 +2,9 @@ name: Pull request checks
 
 on:
   pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -9,7 +12,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GIT_LFS_SKIP_SMUDGE: "1"
@@ -44,6 +47,11 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+      JAX_COMPILATION_CACHE_MAX_SIZE: "1073741824"
+      JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
 
     steps:
       - name: Check out repository
@@ -58,17 +66,46 @@ jobs:
           cache-dependency-glob: |
             pyproject.toml
             uv.lock
+
+      - name: Cache JAX compilation artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ runner.os }}-tests-${{ hashFiles('uv.lock', 'src/plasmax/**', 'tests/**') }}
+          restore-keys: |
+            jax-cache-${{ runner.os }}-tests-${{ hashFiles('uv.lock') }}-
+            jax-cache-${{ runner.os }}-tests-
 
       - name: Install development dependencies
         run: uv sync --locked --group dev
 
       - name: Run fast test suite
-        run: uv run pytest -m "not integration" tests/
+        run: >-
+          uv run pytest -n auto --dist worksteal -m "not integration"
+          --cov
+          --cov-report=xml
+          --cov-report=term-missing
+          tests/
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          disable_search: true
+          flags: unittests
+          name: unit-tests
+          fail_ci_if_error: false
 
   integration-tests:
     name: Integration
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+      JAX_COMPILATION_CACHE_MAX_SIZE: "1073741824"
+      JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
 
     steps:
       - name: Check out repository
@@ -84,11 +121,35 @@ jobs:
             pyproject.toml
             uv.lock
 
+      - name: Cache JAX compilation artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-cache-${{ runner.os }}-integration-${{ hashFiles('uv.lock', 'src/plasmax/**', 'tests/**') }}
+          restore-keys: |
+            jax-cache-${{ runner.os }}-integration-${{ hashFiles('uv.lock') }}-
+            jax-cache-${{ runner.os }}-integration-
+
       - name: Install development dependencies
         run: uv sync --locked --group dev
 
       - name: Run integration test suite
-        run: uv run pytest -m integration tests/
+        run: >-
+          uv run pytest -n auto --dist worksteal -m integration
+          --cov
+          --cov-report=xml
+          --cov-report=term-missing
+          tests/
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
+          disable_search: true
+          flags: integration
+          name: integration-tests
+          fail_ci_if_error: false
 
   distributions:
     name: Installed distributions

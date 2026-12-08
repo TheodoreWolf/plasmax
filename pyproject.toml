@@ -50,6 +50,8 @@ research = [
 dev = [
     { include-group = "research" },
     "pytest",
+    "pytest-cov",
+    "pytest-xdist",
     "ruff",
     "pre-commit>=4.6.0",
 ]
@@ -74,3 +76,10 @@ python_classes = ["Test*", "*Test"]
 markers = [
     "integration: slow specialised checks, including TGLFNN and reference parity",
 ]
+
+[tool.coverage.run]
+source = ["src/plasmax"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true

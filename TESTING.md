@@ -14,6 +14,9 @@ uv run pytest
 # Unit and fast regression tests only.
 uv run pytest -m "not integration" tests/
 
+# Unit and fast regression tests with coverage report.
+uv run pytest -m "not integration" --cov tests/
+
 # Slow specialised integration checks, including the TGLFNN canary.
 uv run pytest -m integration tests/
 
@@ -43,8 +46,8 @@ representative `tglfnn_nr` canary, use `@pytest.mark.integration`. CI runs them
 in one integration job, separate from the fast suite.
 
 The dedicated environment trajectory workflow owns the complete
-environment/backend/variant matrix. It divides that benchmark into seven
-parallel groups; pytest does not repeat this matrix.
+environment/backend/variant matrix. It divides that benchmark into 14
+duration-balanced parallel shards; pytest does not repeat this matrix.
 
 Commit only tests that test the package directly; they live in `tests/`. Any
 test that does not test the package directly goes in the gitignored
@@ -86,11 +89,14 @@ uv run python benchmarks/env_trajectory.py run \
   --variants realistic
 ```
 
-You can also run one of the seven CI-sized groups, for example:
+You can also run one of the seven semantic groups locally, for example:
 
 ```bash
 uv run python benchmarks/env_trajectory.py run --group iter-hybrid
 ```
+
+Or run one of the duration-balanced CI shards directly with
+`--shard-index 1 --shard-count 14`.
 
 The two timings have deliberately narrow meanings:
 
@@ -102,7 +108,8 @@ These are useful for inspecting changes on the same machine, but timings from
 different machines are only advisory. The benchmark excludes the expensive
 `tglfnn_nr` backend and the standalone KSTAR world model.
 
-GitHub Actions runs the same matrix in seven parallel groups. Successful runs
+GitHub Actions runs the same matrix in 14 duration-balanced parallel shards
+whenever environment, benchmark, or dependency files change. Successful runs
 on `main` store a JSON baseline as a workflow artifact. Pull requests run the
 benchmark once, compare it with that stored baseline, and show a compact report
 in the workflow summary; the complete JSON remains downloadable. Behavior and

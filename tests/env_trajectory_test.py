@@ -864,3 +864,174 @@ def test_build_report_detects_missing_shard(tmp_path: Path) -> None:
     assert status == 1
     assert not (tmp_path / "merged.json").exists()
     assert "missing=['mock']" in markdown_output.read_text()
+
+
+def test_balanced_shards_partition_full_matrix_and_validate_options() -> None:
+    shard_count = 14
+    shards = [
+        env_trajectory.select_cases(
+            env_trajectory.RunConfig(shard_index=index, shard_count=shard_count)
+        )
+        for index in range(1, shard_count + 1)
+    ]
+
+    assert all(shards)
+    flattened = [case for shard in shards for case in shard]
+    assert len(flattened) == len(env_trajectory.FULL_CASES)
+    assert set(flattened) == set(env_trajectory.FULL_CASES)
+    assert env_trajectory.shard_names(shard_count)[0] == "shard-01-of-14"
+    assert env_trajectory.shard_names(shard_count)[-1] == "shard-14-of-14"
+
+    # Heavy TGLFNN flattop variants split across shards; cheaper pairs stay paired.
+    shard_of = {
+        case: idx for idx, shard in enumerate(shards, start=1) for case in shard
+    }
+    assert (
+        shard_of[("iter/hybrid/flattop", "tglfnn", "oracle")]
+        != (shard_of[("iter/hybrid/flattop", "tglfnn", "realistic")])
+    )
+    step_oracle = ("step/spp_001_ec_hd/rampdown", "bohm_gyrobohm_step", "oracle")
+    step_realistic = ("step/spp_001_ec_hd/rampdown", "bohm_gyrobohm_step", "realistic")
+    assert shard_of[step_oracle] == shard_of[step_realistic]
+
+    with pytest.raises(ValueError, match="specified together"):
+        env_trajectory.select_cases(env_trajectory.RunConfig(shard_index=1))
+    with pytest.raises(ValueError, match="specified together"):
+        env_trajectory.select_cases(env_trajectory.RunConfig(shard_count=4))
+    with pytest.raises(ValueError, match="at least 1"):
+        env_trajectory.select_cases(
+            env_trajectory.RunConfig(shard_index=1, shard_count=0)
+        )
+    with pytest.raises(ValueError, match="between 1 and 4"):
+        env_trajectory.select_cases(
+            env_trajectory.RunConfig(shard_index=5, shard_count=4)
+        )
+
+
+def test_run_trajectories_reuses_base_env_across_sibling_variants(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    cases = (
+        ("mock/a", "cgm", "oracle"),
+        ("mock/a", "cgm", "realistic"),
+        ("mock/b", "cgm", "oracle"),
+    )
+    made: list[tuple[str, str]] = []
+
+    def fake_make(environment: str, backend: str) -> object:
+        made.append((environment, backend))
+        return ("base", environment, backend)
+
+    info = SimpleNamespace(terminated=True, truncated=False, termination_code=2)
+    monkeypatch.setattr(env_trajectory, "select_cases", lambda _: cases)
+    monkeypatch.setattr(env_trajectory, "_runner_metadata", lambda _: _runner())
+    monkeypatch.setattr(env_trajectory.plasmax, "make", fake_make)
+    monkeypatch.setattr(env_trajectory, "OracleWrappers", lambda env: ("oracle", env))
+    monkeypatch.setattr(
+        env_trajectory, "RealisticWrappers", lambda env: ("realistic", env)
+    )
+    monkeypatch.setattr(env_trajectory, "_run_to_boundary", lambda _env: (info, 4))
+    monkeypatch.setattr(env_trajectory.jax, "clear_caches", lambda: None)
+    monkeypatch.setattr(env_trajectory.gc, "collect", lambda: 0)
+
+    output = tmp_path / "results.json"
+    status = env_trajectory.run_trajectories(
+        env_trajectory.RunConfig(output=output, revision="rev1")
+    )
+
+    assert status == 0
+    assert made == [("mock/a", "cgm"), ("mock/b", "cgm")]
+    assert env_trajectory._ACTIVE_BASE_ENV_CACHE is None
+    report = env_trajectory.load_report(output)
+    assert len(report.results) == 3
+    assert all(result.status == "ok" for result in report.results)
+
+
+def test_build_report_compares_balanced_shards_against_seven_group_baseline(
+    tmp_path: Path,
+) -> None:
+    baseline_reports = [
+        _report(
+            tuple(
+                _ok_result(case)
+                for case in env_trajectory.FULL_CASES
+                if env_trajectory._group_for_environment(case[0]) == group
+            ),
+            group=group,
+            revision="main-sha",
+        )
+        for group in env_trajectory.GROUPS
+    ]
+    baseline = env_trajectory.merge_reports(baseline_reports, env_trajectory.GROUPS)
+    baseline_path = tmp_path / "baseline.json"
+    _write_json(baseline, baseline_path)
+
+    shard_count = 14
+    inputs = tmp_path / "shards"
+    inputs.mkdir()
+    for index in range(1, shard_count + 1):
+        label = env_trajectory.shard_name(index, shard_count)
+        shard_cases = env_trajectory.select_cases(
+            env_trajectory.RunConfig(shard_index=index, shard_count=shard_count)
+        )
+        _write_json(
+            _report(
+                tuple(_ok_result(case) for case in shard_cases),
+                group=label,
+                revision="pr-sha",
+            ),
+            inputs / f"{label}.json",
+        )
+
+    markdown_output = tmp_path / "summary.md"
+    status = env_trajectory.build_report(
+        env_trajectory.ReportConfig(
+            inputs=inputs,
+            output=tmp_path / "merged.json",
+            markdown_output=markdown_output,
+            baseline=baseline_path,
+            expected_baseline_revision="main-sha",
+            expected_groups=env_trajectory.shard_names(shard_count),
+            require_baseline=True,
+        )
+    )
+
+    assert status == 0
+    assert "| 134 | 0 | 0 | 0 |" in markdown_output.read_text()
+
+
+def test_advance_to_boundary_stops_at_first_termination_before_horizon() -> None:
+    class EarlyStopEnv:
+        max_steps = 100
+
+        def step(self, state: jax.Array, action: jax.Array):
+            del action
+            next_state = state + jnp.int32(1)
+            terminated = next_state >= jnp.int32(3)
+            return next_state, InfoContainer(
+                obs=next_state,
+                reward=jnp.float32(0.0),
+                terminated=terminated,
+                truncated=jnp.asarray(False),
+            ).update(
+                termination_code=jnp.where(terminated, jnp.int32(2), jnp.int32(-1))
+            )
+
+    initial_state = jnp.int32(0)
+    initial_info = InfoContainer(
+        obs=initial_state,
+        reward=jnp.float32(0.0),
+        terminated=jnp.asarray(False),
+        truncated=jnp.asarray(False),
+    ).update(termination_code=jnp.int32(-1))
+
+    final_state, final_info, steps = jax.jit(
+        lambda s, i, a: env_trajectory._advance_to_boundary(EarlyStopEnv(), s, i, a)
+    )(initial_state, initial_info, jnp.zeros((1,), dtype=jnp.float32))
+
+    assert int(steps) == 3
+    assert int(final_state) == 3
+    assert bool(final_info.terminated) is True
+    assert bool(final_info.truncated) is False
+    assert int(final_info.termination_code) == 2
