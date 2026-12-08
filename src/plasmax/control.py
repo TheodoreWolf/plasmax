@@ -7,7 +7,7 @@ import jax
 from jax import numpy as jnp
 from torax._src import jax_utils
 from torax._src.config import build_runtime_params
-from torax._src.torax_pydantic import interpolated_param_1d
+from torax._src.torax_pydantic import interpolated_param_1d, interpolated_param_2d
 
 # Mapping from ControlInputs field name to RuntimeParamsProvider dot-path
 # (one canonical name per path).
@@ -78,6 +78,35 @@ def _scale_time_varying_update(
     )
 
 
+def _scalar_to_time_varying_array_update(
+    value: jax.Array,
+) -> interpolated_param_2d.TimeVaryingArrayUpdate:
+    """Wrap a scalar as a spatially-uniform, zero-order-held 2D update."""
+    dtype = jax_utils.get_dtype()
+    return interpolated_param_2d.TimeVaryingArrayUpdate(
+        time=jnp.zeros(1, dtype=dtype),
+        rho_norm=jnp.zeros(1, dtype=dtype),
+        value=jnp.reshape(jnp.asarray(value, dtype=dtype), (1, 1)),
+    )
+
+
+def _scale_time_varying_array_update(
+    node: interpolated_param_2d.TimeVaryingArray,
+    value: jax.Array,
+) -> interpolated_param_2d.TimeVaryingArrayUpdate:
+    """Scale a spatially-uniform multi-point 2D schedule relative to t=0."""
+    dtype = jax_utils.get_dtype()
+    t0 = jnp.asarray(0.0, dtype=dtype)
+    scale = jnp.asarray(value, dtype=dtype) / jnp.asarray(
+        node.get_value(t0)[0], dtype=dtype
+    )
+    ys = jnp.asarray(node.get_cached_interpolated_param_cell.ys[:, :1], dtype=dtype)
+    return interpolated_param_2d.TimeVaryingArrayUpdate(
+        rho_norm=jnp.zeros(1, dtype=dtype),
+        value=ys * scale,
+    )
+
+
 def _apply_scalar_overrides(
     provider: build_runtime_params.RuntimeParamsProvider,
     items: Iterable[tuple[str, jax.Array]],
@@ -99,6 +128,11 @@ def _apply_scalar_overrides(
                 overrides[path] = _scale_time_varying_update(node, value)
             else:
                 overrides[path] = _scalar_to_time_varying_update(value)
+        elif isinstance(node, interpolated_param_2d.TimeVaryingArray):
+            if preserve_schedules and len(node.value) > 1:
+                overrides[path] = _scale_time_varying_array_update(node, value)
+            else:
+                overrides[path] = _scalar_to_time_varying_array_update(value)
         else:
             overrides[path] = jnp.asarray(value, dtype=jnp.asarray(node).dtype)
     if not overrides:

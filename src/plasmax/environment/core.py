@@ -16,16 +16,19 @@ from envelope import (
     static_field,
 )
 from jax import numpy as jnp
-from torax._src import jax_utils
-from torax._src import state as torax_state
 from torax._src.config import build_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
 from torax._src.orchestration import run_simulation
 from torax._src.orchestration import sim_state as sim_state_lib
 from torax._src.orchestration.step_function import SimulationStepFn
 from torax._src.output_tools import post_processing
-from torax._src.physics import formulas
-from torax._src.torax_pydantic import interpolated_param_1d, model_config
+from torax._src.torax_pydantic import (
+    config as torax_config_lib,
+)
+from torax._src.torax_pydantic import (
+    interpolated_param_1d,
+    interpolated_param_2d,
+)
 
 from plasmax.control import ControlInputs, ControlInputsApplier, PhysicsParamsApplier
 from plasmax.environment import initialization as initialization_lib
@@ -59,9 +62,9 @@ class PlasmaState:
         return self.sim.t
 
     @property
-    def Ip(self) -> jax.Array:
+    def I_p(self) -> jax.Array:
         """Total plasma current at the LCFS [A]."""
-        return self.core.Ip_profile_face[-1]
+        return self.core.poloidal_flux.I_p_profile_face[..., -1]
 
     @property
     def core(self):
@@ -73,28 +76,32 @@ class PlasmaState:
 
     @property
     def mode(self) -> jax.Array:
-        return self.sim.pedestal_transition_state.confinement_mode
+        return self.sim.model_state.pedestal.confinement_mode
 
     @property
     def T_e(self) -> jax.Array:
-        return self.core.T_e.value
+        return self.core.kinetic.T_e.value
 
     @property
     def T_i(self) -> jax.Array:
-        return self.core.T_i.value
+        return self.core.kinetic.T_i.value
 
     @property
     def n_e(self) -> jax.Array:
-        return self.core.n_e.value
+        return self.core.kinetic.n_e.value
 
     @property
     def psi(self) -> jax.Array:
-        return self.core.psi.value
+        return self.core.poloidal_flux.psi.value
+
+    @property
+    def q_face(self) -> jax.Array:
+        return self.core.poloidal_flux.q_face
 
     @property
     def q(self) -> jax.Array:
-        q_face = self.core.q_face
-        return 0.5 * (q_face[:-1] + q_face[1:])
+        q_face = self.q_face
+        return 0.5 * (q_face[..., :-1] + q_face[..., 1:])
 
     def __getattr__(self, name: str):
         """Expose post-processed scalars without leaking ``post`` to consumers."""
@@ -134,31 +141,6 @@ def _scale_cell_variable(cell_var, multiplier: jax.Array):
     )
 
 
-def _with_initial_internal_energy(core_profiles, geo):
-    """Refreshes reset-time thermal energy after direct profile perturbations."""
-    W_thermal_e, W_thermal_i, W_thermal_total = (
-        formulas.calculate_stored_thermal_energy(
-            core_profiles.pressure_thermal_e,
-            core_profiles.pressure_thermal_i,
-            core_profiles.pressure_thermal_total,
-            geo,
-        )
-    )
-    zero = jnp.array(0.0, dtype=jax_utils.get_dtype())
-    return dataclasses.replace(
-        core_profiles,
-        internal_plasma_energy=torax_state.PlasmaInternalEnergy(
-            W_thermal_i=W_thermal_i,
-            W_thermal_e=W_thermal_e,
-            W_thermal_total=W_thermal_total,
-            dW_thermal_i_dt=zero,
-            dW_thermal_e_dt=zero,
-            dW_thermal_i_dt_smoothed=zero,
-            dW_thermal_e_dt_smoothed=zero,
-        ),
-    )
-
-
 def _validate_typed_key(key: jax.Array) -> None:
     """Rejects legacy uint32 PRNG keys at the public lifecycle boundary."""
     dtype = getattr(key, "dtype", None)
@@ -193,40 +175,40 @@ def _make_info(
     )
 
 
-def _derive_safe_max_steps(config: model_config.ToraxConfig) -> int:
+def _derive_safe_max_steps(config: torax_config_lib.ToraxConfig) -> int:
     """Counts physical control intervals from ``t_initial`` through ``t_final``.
 
-    The unrandomized ``fixed_dt`` schedule defines those intervals. This
-    mirrors the fixed calculator's exact-final clamp and completion tolerance
-    and is metadata for an outer truncation wrapper.
+    The unrandomized ``time_step_calculator.dt`` schedule defines those
+    intervals. This mirrors the fixed calculator's exact-final clamp and
+    completion tolerance and is metadata for an outer truncation wrapper.
     """
-    calculator_type = config.time_step_calculator.calculator_type
-    calculator_name = getattr(calculator_type, "value", calculator_type)
+    tsc = config.time_step_calculator
+    calculator_name = getattr(tsc.calculator_type, "value", tsc.calculator_type)
     if calculator_name != "fixed":
         raise ValueError(
             "PlasmaxEnv requires a fixed time-step calculator to derive its safe "
             f"horizon, got {calculator_name!r}."
         )
 
-    t = float(config.numerics.t_initial)
-    t_final = float(config.numerics.t_final)
-    tolerance = float(config.time_step_calculator.tolerance)
-    exact_t_final = bool(config.numerics.exact_t_final)
+    t = float(tsc.t_initial)
+    t_final = float(tsc.t_final)
+    tolerance = float(tsc.tolerance)
+    exact_t_final = bool(tsc.exact_t_final)
     steps = 0
 
     while t < t_final - tolerance:
-        dt = float(config.numerics.fixed_dt.get_value(t))
+        dt = float(tsc.dt.get_value(t))
         if not np.isfinite(dt) or dt <= 0:
             raise ValueError(
-                "Cannot derive a safe TORAX horizon: fixed_dt must remain "
-                f"positive and finite, got {dt} at t={t}."
+                "Cannot derive a safe TORAX horizon: time_step_calculator.dt must "
+                f"remain positive and finite, got {dt} at t={t}."
             )
         crosses_t_final = t < t_final and t + dt > t_final
         next_t = t_final if exact_t_final and crosses_t_final else t + dt
         if next_t <= t:
             raise ValueError(
-                "Cannot derive a safe TORAX horizon: fixed_dt does not advance "
-                f"time at t={t} (dt={dt})."
+                "Cannot derive a safe TORAX horizon: time_step_calculator.dt does "
+                f"not advance time at t={t} (dt={dt})."
             )
         t = next_t
         steps += 1
@@ -243,14 +225,14 @@ def _torax_state_is_finite(
     return (
         jnp.isfinite(sim_state.t)
         & jnp.isfinite(sim_state.dt)
-        & jnp.all(jnp.isfinite(core.T_e.value))
-        & jnp.all(jnp.isfinite(core.T_i.value))
-        & jnp.all(jnp.isfinite(core.n_e.value))
-        & jnp.all(jnp.isfinite(core.psi.value))
+        & jnp.all(jnp.isfinite(core.kinetic.T_e.value))
+        & jnp.all(jnp.isfinite(core.kinetic.T_i.value))
+        & jnp.all(jnp.isfinite(core.kinetic.n_e.value))
+        & jnp.all(jnp.isfinite(core.poloidal_flux.psi.value))
         & jnp.isfinite(postout.P_fusion)
-        & jnp.isfinite(postout.P_cyclotron_e)
+        & jnp.isfinite(postout.P_cyclotron_radiation_e)
         & jnp.isfinite(postout.P_SOL_total)
-        & jnp.isfinite(postout.P_LH)
+        & jnp.isfinite(postout.P_LH_martin)
         & jnp.isfinite(postout.q_min)
     )
 
@@ -265,7 +247,7 @@ class _ToraxDynamics:
 
     def __init__(
         self,
-        config: model_config.ToraxConfig,
+        config: torax_config_lib.ToraxConfig,
         actuator_specs: Sequence[ActuatorSpec],
         reward_fn: Callable[[EnvState, jax.Array, EnvState, jax.Array], jax.Array],
         clip_by_max_action_delta: bool = True,
@@ -333,9 +315,9 @@ class _ToraxDynamics:
         environment_validation.validate_physics_randomization(
             physics_randomization, provider
         )
-        if "numerics.fixed_dt" in physics_randomization:
+        if "time_step_calculator.dt" in physics_randomization:
             raise ValueError(
-                "numerics.fixed_dt defines the physical control interval and "
+                "time_step_calculator.dt defines the physical control interval and "
                 "cannot be physics-randomized"
             )
         self._applier = ControlInputsApplier(self._actuators)
@@ -348,6 +330,8 @@ class _ToraxDynamics:
             node = provider.get_node_from_path(path)
             if isinstance(node, interpolated_param_1d.TimeVaryingScalar):
                 node = node.get_value(0.0)
+            elif isinstance(node, interpolated_param_2d.TimeVaryingArray):
+                node = node.get_value(0.0)[0]
             return jnp.asarray(node)
 
         self._physics_nominals = {
@@ -392,9 +376,9 @@ class _ToraxDynamics:
         if self._state_noise_config:
             self._reset_runtime_params = (
                 build_runtime_params.get_consistent_runtime_params_and_geometry(
-                    t=provider.numerics.t_initial,
+                    t=provider.time_step_calculator.t_initial,
                     runtime_params_provider=provider,
-                    geometry_provider=self._step_fn.geometry_provider,
+                    geometry_model=self._step_fn.solver.models.geometry_model,
                     is_initialization=True,
                 )[0]
             )
@@ -520,17 +504,17 @@ class _ToraxDynamics:
 
         Each configured field's CellVariable value (and its boundary
         ``right_face_constraint``) is scaled by ``1 + scale * N(0, 1)``. Thermal
-        pressures are ``cached_property``s and refresh automatically; the stored
-        ``internal_plasma_energy`` and ``postout`` are recomputed explicitly so
-        every consumer reads the perturbed state. Quasineutral partner densities
-        (``n_i``/``n_impurity``) are *not* re-derived, so large ``n_e`` noise
-        leaves a small quasineutrality residual — fine for the few-percent
-        domain randomisation these configs use.
+        pressures are ``cached_property``s and refresh automatically, and
+        ``postout`` is recomputed explicitly so every consumer reads the
+        perturbed state. Quasineutral partner densities (``n_i``/``n_impurity``)
+        are *not* re-derived, so large ``n_e`` noise leaves a small
+        quasineutrality residual — fine for the few-percent domain randomisation
+        these configs use.
         """
         sim_state = env_state.plasma.sim
         cp = sim_state.core_profiles
         geo = sim_state.geometry
-        cell_vars = tuple(getattr(cp, name) for name in self._state_noise_names)
+        cell_vars = tuple(getattr(cp.kinetic, name) for name in self._state_noise_names)
         batched_cell_vars = jax.tree.map(lambda *leaves: jnp.stack(leaves), *cell_vars)
         noise_keys = jax.random.split(key, len(self._state_noise_names))
 
@@ -546,7 +530,9 @@ class _ToraxDynamics:
             name: jax.tree.map(lambda leaf, i=i: leaf[i], scaled_cell_vars)
             for i, name in enumerate(self._state_noise_names)
         }
-        new_cp = _with_initial_internal_energy(dataclasses.replace(cp, **updates), geo)
+        new_cp = dataclasses.replace(
+            cp, kinetic=dataclasses.replace(cp.kinetic, **updates)
+        )
         new_sim = dataclasses.replace(sim_state, core_profiles=new_cp)
         new_postout = post_processing.make_post_processed_outputs(
             sim_state=new_sim,
@@ -561,11 +547,11 @@ class _ToraxDynamics:
 
     def _control_dt(self, t: jax.Array) -> jax.Array:
         """Resolves the unrandomized physical control interval at ``t``."""
-        numerics = self._step_fn.runtime_params_provider.numerics
-        dt = jnp.asarray(numerics.fixed_dt.get_value(t))
-        t_final = jnp.asarray(numerics.t_final, dtype=dt.dtype)
+        tsc = self._step_fn.runtime_params_provider.time_step_calculator
+        dt = jnp.asarray(tsc.dt.get_value(t))
+        t_final = jnp.asarray(tsc.t_final, dtype=dt.dtype)
         crosses_t_final = (t < t_final) & (t + dt > t_final)
-        if numerics.exact_t_final:
+        if tsc.exact_t_final:
             dt = jnp.where(crosses_t_final, t_final - t, dt)
         return dt
 
@@ -675,8 +661,7 @@ class _ToraxDynamics:
         """
         cfg = self._disruption_cfg
         fgw = getattr(plasma, cfg.greenwald_field)
-        # TODO: Use TORAX q_min once it includes e7b4e1145a4e.
-        q_min_disruption = jnp.min(plasma.core.q_face) < cfg.q_min_threshold
+        q_min_disruption = plasma.q_min < cfg.q_min_threshold
         greenwald_exceeded = fgw > cfg.greenwald_threshold
         solver_failure = plasma.sim.solver_numeric_outputs.solver_error_state == 1
         invalid_state = ~jnp.all(jnp.isfinite(obs)) | ~jnp.isfinite(fgw)
@@ -697,7 +682,7 @@ class _ToraxDynamics:
         return list(self._scalar_obs_specs)
 
     @property
-    def config(self) -> model_config.ToraxConfig:
+    def config(self) -> torax_config_lib.ToraxConfig:
         """The ToraxConfig backing this env."""
         return self._config
 
@@ -727,7 +712,7 @@ class PlasmaxEnv(Environment):
     @classmethod
     def from_config(
         cls,
-        config: model_config.ToraxConfig,
+        config: torax_config_lib.ToraxConfig,
         actuator_specs: Sequence[ActuatorSpec],
         reward_fn: Callable[[EnvState, jax.Array, EnvState, jax.Array], jax.Array],
         clip_by_max_action_delta: bool = True,
@@ -826,7 +811,7 @@ class PlasmaxEnv(Environment):
         return self._dynamics.scalar_obs_specs
 
     @property
-    def config(self) -> model_config.ToraxConfig:
+    def config(self) -> torax_config_lib.ToraxConfig:
         return self._dynamics.config
 
     def obs_layout(self) -> ObsLayout:

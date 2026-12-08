@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from torax._src.torax_pydantic import model_config as torax_model_config
+from torax._src.torax_pydantic import config as torax_config_lib
 
 from plasmax.environment import registry
 from plasmax.environment.initialization_data import (
@@ -67,11 +67,10 @@ def apply_initialization(
         "T_e",
         "n_e",
         "psi",
-        "nbar",
-        "normalize_n_e_to_nbar",
-        "n_e_nbar_is_fGW",
-        "initial_psi_mode",
-        "initial_psi_from_j",
+        "n_e_bar",
+        "normalize_n_e",
+        "n_e_bar_is_f_GW",
+        "psi_source",
     }
     duplicate = owned.intersection(conditions)
     if duplicate:
@@ -117,7 +116,7 @@ def parse_env_and_backend(
         raise ValueError(f"Environment {env!r} must define a TORAX mapping")
     raw["initialization"], initial = _load_initialization(raw, env)
     assert isinstance(initial, ToraxInitialization)
-    raw["torax"] = torax_model_config.ToraxConfig.from_dict(
+    raw["torax"] = torax_config_lib.ToraxConfig.from_dict(
         apply_initialization(torax, initial)
     )
     raw["environment_key"] = env

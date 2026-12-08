@@ -158,12 +158,12 @@ def trajectory_arrays(trajectory: TrajectoryStep, env: Any) -> dict[str, np.ndar
             "q95",
             "beta_N",
             "P_aux_total",
-            "fgw_n_e_line_avg",
+            "f_GW_n_e_line_avg",
         ):
             if hasattr(plasma, name):
                 arrays[name] = np.asarray(getattr(plasma, name))
-        if getattr(plasma.sim.core_profiles, "Ip_profile_face", None) is not None:
-            arrays["Ip"] = np.asarray(plasma.sim.core_profiles.Ip_profile_face)[..., -1]
+        if getattr(plasma.core.poloidal_flux, "I_p_profile_face", None) is not None:
+            arrays["I_p"] = np.asarray(plasma.I_p)
     elif (
         hasattr(env, "obs_layout") and "elapsed_time" in env.obs_layout().scalar_slices
     ):

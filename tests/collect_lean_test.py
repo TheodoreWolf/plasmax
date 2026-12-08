@@ -48,17 +48,17 @@ class CollectLeanTest:
         es = unwrap_to_env_state(self._collect(lean=True).env_state)
         cp = es.plasma.core
         # Kept: what the eval figures/scalars read. (n_seeds, num_steps, ...)
-        assert cp.T_e.value.shape[:2] == (2, 4)
+        assert cp.kinetic.T_e.value.shape[:2] == (2, 4)
         assert es.plasma.Q_fusion.shape == (2, 4)
-        assert cp.q_face is not None
+        assert cp.poloidal_flux.q_face is not None
         # Dropped: heavy, eval-unused.
         assert es.plasma.geo is None
-        assert cp.psi is None
+        assert cp.poloidal_flux.psi is None
 
     def test_full_keeps_everything(self):
         es = unwrap_to_env_state(self._collect(lean=False).env_state)
         assert es.plasma.geo is not None
-        assert es.plasma.core.psi is not None
+        assert es.plasma.core.poloidal_flux.psi is not None
 
     def test_state_history_rejects_lean_trajectory(self):
         traj = self._collect(lean=True)

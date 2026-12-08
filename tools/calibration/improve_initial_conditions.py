@@ -361,20 +361,19 @@ def fit_gaussian_moments(
 def _iter_baseline_geometry_measure() -> tuple[np.ndarray, np.ndarray]:
     """Build only the converted ITPA geometry, without an environment/backend."""
 
-    from torax._src.geometry import pydantic_model as geometry_pydantic_model
+    from torax._src.geometry import eqdsk as geometry_eqdsk
 
-    geometry_config = geometry_pydantic_model.Geometry.model_validate(
+    geometry_config = geometry_eqdsk.EQDSKConfig.model_validate(
         {
-            "geometry_type": "eqdsk",
+            "model_name": "eqdsk",
             "geometry_directory": str(CONFIGS_DIR / "data"),
             "geometry_file": "references/iter_baseline_450s.eqdsk",
             "cocos": 7,
             "n_rho": 25,
-            "Ip_from_parameters": True,
             "last_surface_factor": 0.989,
         }
     )
-    geometry = geometry_config.build_provider(0.0)
+    geometry = geometry_config.build_runtime_params(0.0).geometry
     return (
         np.asarray(geometry.rho_norm, dtype=np.float64),
         np.asarray(geometry.vpr, dtype=np.float64),

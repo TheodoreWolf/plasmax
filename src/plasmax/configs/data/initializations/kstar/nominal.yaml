@@ -29,7 +29,7 @@ provenance:
   - Engineering names and units follow NeoRL2 input_params; GW_fraction, elongation, and triangularities
     are dimensionless.
 inputs:
-  Ip_MA: 0.5
+  I_p_MA: 0.5
   Bt_T: 1.8
   GW_fraction: 0.275
   Pnb1a_MW: 1.5
@@ -45,7 +45,7 @@ inputs:
   upper_triangularity: 0.3
   lower_triangularity: 0.75
 input_order:
-- Ip_MA
+- I_p_MA
 - Bt_T
 - GW_fraction
 - Pnb1a_MW
@@ -67,7 +67,7 @@ history_columns:
 - q95
 - q0
 - li
-- Ip_MA
+- I_p_MA
 - Bt_T
 - Pnb1a_MW
 - Pnb1b_MW

@@ -30,10 +30,10 @@ _TORAX_BACKENDS = tuple(
 )
 _SHARED_CONVENTIONAL_RANDOMIZATION = {
     "neoclassical.bootstrap_current.bootstrap_multiplier": (0.95, 1.05),
-    "pedestal.T_e_ped": (0.8, 1.2),
-    "pedestal.T_i_ped": (0.8, 1.2),
+    "pedestal.structure_model.T_e_top": (0.8, 1.2),
+    "pedestal.structure_model.T_i_top": (0.8, 1.2),
     "pedestal.formation_model.P_LH_prefactor": (0.8, 1.25),
-    "pedestal.n_e_ped": (0.8, 1.2),
+    "pedestal.structure_model.n_e_top": (0.8, 1.2),
     "sources.impurity_radiation.radiation_multiplier": (0.9, 1.1),
 }
 
@@ -104,12 +104,10 @@ def _assert_canonical_common_physics(env: str, backend: str) -> None:
     assert neo_transport["use_shaing_ion_correction"] is True
 
     pedestal = torax["pedestal"]
-    assert pedestal["model_name"] == "set_T_ped_n_ped"
-    assert pedestal["mode"] == "ADAPTIVE_TRANSPORT"
+    assert pedestal["structure_model"]["model_name"] == "set_T_top_n_top"
+    assert pedestal["mode"] == "adaptive_transport"
     assert pedestal["formation_model"]["model_name"] == "martin_scaling"
-    assert torax["numerics"]["max_dt"] == 0.1
-    assert torax["numerics"]["chi_timestep_prefactor"] == 50
-    assert torax["numerics"]["dt_reduction_factor"] == 3
+    assert torax["time_step_calculator"]["dt_backtracking_factor"] == 3
     assert torax["time_step_calculator"]["calculator_type"] == "fixed"
 
     common_randomization = {
@@ -194,11 +192,11 @@ def test_step_backends_share_explicit_step_physics() -> None:
         _assert_canonical_common_physics(env, backend)
 
     bg_b_torax = _merge_env_and_backend(env, "bohm_gyrobohm_step")["torax"]
-    pedestal = bg_b_torax["pedestal"]
-    assert pedestal["rho_norm_ped_top"] == 0.95
-    assert pedestal["T_i_ped"] == 4.0
-    assert pedestal["T_e_ped"] == 5.0
-    assert pedestal["n_e_ped"] == 6.0e19
+    structure = bg_b_torax["pedestal"]["structure_model"]
+    assert structure["rho_norm_top"] == 0.95
+    assert structure["T_i_top"] == 4.0
+    assert structure["T_e_top"] == 5.0
+    assert structure["n_e_top"] == 6.0e19
     assert bg_b_torax["sources"]["impurity_radiation"] == {
         "model_name": "P_in_scaled_flat_profile",
         "fraction_P_heating": 0.7,
@@ -211,9 +209,9 @@ def test_step_backends_share_explicit_step_physics() -> None:
     }
     assert common_randomization == {
         "neoclassical.bootstrap_current.bootstrap_multiplier": (0.95, 1.05),
-        "pedestal.T_e_ped": (0.8, 1.2),
-        "pedestal.T_i_ped": (0.8, 1.2),
-        "pedestal.n_e_ped": (0.8, 1.2),
+        "pedestal.structure_model.T_e_top": (0.8, 1.2),
+        "pedestal.structure_model.T_i_top": (0.8, 1.2),
+        "pedestal.structure_model.n_e_top": (0.8, 1.2),
         "sources.impurity_radiation.fraction_P_heating": (0.9, 1.1),
     }
     assert _transport_randomization(bg_b) != _transport_randomization(tglf)
@@ -224,8 +222,10 @@ def test_registered_physical_tasks_never_accelerate_resistivity() -> None:
     for env, backends in valid_env_backend_combos().items():
         for backend in backends:
             scenario = _scenario(env, backend)
-            nominal = float(scenario.torax.numerics.resistivity_multiplier.value[0])
+            nominal = float(
+                scenario.torax.numerics.current_diffusion_time_reduction_factor.value[0]
+            )
             assert nominal == 1.0, (env, backend, nominal)
-            assert "numerics.resistivity_multiplier" not in (
+            assert "numerics.current_diffusion_time_reduction_factor" not in (
                 scenario.physics_randomization
             ), (env, backend)

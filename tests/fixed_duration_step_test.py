@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from torax._src import state as torax_state
+from torax._src.solver import solver_numeric_outputs
 
 from plasmax.environment.stepping import (
     _fixed_duration_step_scan,
@@ -24,7 +24,7 @@ class _SyntheticState:
     calls: jax.Array
     action_sum: jax.Array
     gain_sum: jax.Array
-    solver_numeric_outputs: torax_state.SolverNumericOutputs
+    solver_numeric_outputs: solver_numeric_outputs.SolverNumericOutputs
 
 
 @jax.tree_util.register_dataclass
@@ -45,8 +45,8 @@ def _numeric(
     inner: int | jax.Array = 0,
     outer: int | jax.Array = 0,
     event: bool | jax.Array = False,
-) -> torax_state.SolverNumericOutputs:
-    return torax_state.SolverNumericOutputs(
+) -> solver_numeric_outputs.SolverNumericOutputs:
+    return solver_numeric_outputs.SolverNumericOutputs(
         outer_solver_iterations=jnp.asarray(outer, dtype=jnp.int32),
         solver_error_state=jnp.asarray(error, dtype=jnp.int32),
         inner_solver_iterations=jnp.asarray(inner, dtype=jnp.int32),

@@ -16,11 +16,11 @@ task:
 
 torax:
   profile_conditions:
-    Ip: 15.0e+6                  # constant flat-top plasma current [A]
+    I_p: 15.0e+6                 # constant flat-top plasma current [A]
     T_i_right_bc: 0.855          # imported rho=1 value [keV]
     T_e_right_bc: 0.62
     n_e_right_bc: 5.72e+19
-  numerics:
+  time_step_calculator:
     t_final: 200.0               # flat-top duration [s] → 2000 steps
   geometry:
     geometry_file: references/iter_baseline_450s.eqdsk

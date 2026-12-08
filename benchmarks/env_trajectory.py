@@ -457,10 +457,10 @@ def _diagnostic_state(state: Any, greenwald_field: str) -> dict[str, Any]:
     )
     return {
         "time_s": float(plasma.t),
-        "ip_a": float(plasma.Ip),
-        "density_m3": float(getattr(plasma, greenwald_field.removeprefix("fgw_"))),
+        "ip_a": float(plasma.I_p),
+        "density_m3": float(getattr(plasma, greenwald_field.removeprefix("f_GW_"))),
         "greenwald_fraction": float(getattr(plasma, greenwald_field)),
-        "q_min": float(jnp.min(plasma.core.q_face)),
+        "q_min": float(plasma.q_min),
         "profile_sha256": hashlib.sha256(profiles.tobytes()).hexdigest(),
         "applied_action": np.asarray(core.prev_action).tolist(),
     }

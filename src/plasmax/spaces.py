@@ -61,9 +61,8 @@ SCALAR_REGISTRY: Mapping[str, _ExtractFn] = {
     "tau_E": lambda p: p.tau_E,
     "P_fusion": lambda p: p.P_fusion,
     "t": lambda p: p.t,
-    "Ip": lambda p: p.Ip,
-    # TODO: Use TORAX q_min once it includes e7b4e1145a4e.
-    "q_min": lambda p: jnp.min(p.core.q_face),
+    "I_p": lambda p: p.I_p,
+    "q_min": lambda p: p.q_min,
     "q95": lambda p: p.q95,
     "beta_N": lambda p: p.beta_N,
     "f_non_inductive": lambda p: p.f_non_inductive,

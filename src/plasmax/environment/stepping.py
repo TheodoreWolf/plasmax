@@ -10,7 +10,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 from torax._src import constants, jax_utils
-from torax._src import state as torax_state
+from torax._src.solver import solver_numeric_outputs
 
 
 @jax.tree_util.register_dataclass
@@ -182,7 +182,7 @@ def _finalize_fixed_duration_step(
             jnp.array(0, dtype=jax_utils.get_int_dtype()),
         ),
     )
-    aggregate_numeric = torax_state.SolverNumericOutputs(
+    aggregate_numeric = solver_numeric_outputs.SolverNumericOutputs(
         outer_solver_iterations=carry.outer_solver_iterations,
         solver_error_state=aggregate_error,
         inner_solver_iterations=carry.inner_solver_iterations,

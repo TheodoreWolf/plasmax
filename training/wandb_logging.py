@@ -280,18 +280,17 @@ def _physics_scalar_metrics(traj, episode_returns, episode_lengths, train_metric
         "obs/tau_E_s": _last_valid(plasma.tau_E, traj.valid).mean(),
         "obs/H98": _last_valid(plasma.H98, traj.valid).mean(),
         "obs/beta_N": _last_valid(plasma.beta_N, traj.valid).mean(),
-        # TODO: Use TORAX q_min once it includes e7b4e1145a4e.
-        "obs/q_min": _last_valid(
-            jnp.min(plasma.core.q_face, axis=-1), traj.valid
-        ).mean(),
+        "obs/q_min": _last_valid(plasma.q_min, traj.valid).mean(),
         "obs/q95": _last_valid(plasma.q95, traj.valid).mean(),
         "obs/f_non_inductive": _last_valid(plasma.f_non_inductive, traj.valid).mean(),
-        "obs/fgw_n_e_line_avg": _last_valid(plasma.fgw_n_e_line_avg, traj.valid).mean(),
-        "obs/fgw_n_e_volume_avg": _last_valid(
-            plasma.fgw_n_e_volume_avg, traj.valid
+        "obs/f_GW_n_e_line_avg": _last_valid(
+            plasma.f_GW_n_e_line_avg, traj.valid
         ).mean(),
-        "obs/P_SOL_over_P_LH": _masked_mean(
-            plasma.P_SOL_total / plasma.P_LH, traj.valid
+        "obs/f_GW_n_e_volume_avg": _last_valid(
+            plasma.f_GW_n_e_volume_avg, traj.valid
+        ).mean(),
+        "obs/P_SOL_over_P_LH_martin": _masked_mean(
+            plasma.P_SOL_total / plasma.P_LH_martin, traj.valid
         ),
         "ref/Q_fusion": _masked_mean(plasma.Q_fusion, traj.valid),
         "ref/W_thermal_MJ": _masked_mean(plasma.W_thermal_total, traj.valid) * 1e-6,
@@ -561,7 +560,7 @@ def make_training_callback(
             ``lax.scan`` length).
         n_seeds: Independent eval rollouts per checkpoint.
         dt: Outer RL step size in seconds; must match the env's
-            ``numerics.fixed_dt`` (renders the figures' time axis).
+            ``time_step_calculator.dt`` (renders the figures' time axis).
         n_frames: Evenly-spaced time frames in the ``profiles/rho`` figure.
         eval_rng: Optional fixed evaluation key. When set, it overrides the
             evolving callback key.
@@ -608,8 +607,7 @@ def make_training_callback(
                 plasma.Q_fusion,
                 plasma.tau_E,
                 plasma.H98,
-                # TODO: Use TORAX q_min once it includes e7b4e1145a4e.
-                jnp.min(plasma.core.q_face, axis=-1),
+                plasma.q_min,
                 plasma.q95,
                 plasma.beta_N,
                 plasma.f_non_inductive,
@@ -619,16 +617,13 @@ def make_training_callback(
         ppo_mean, ppo_std = _masked_band(ppo_stack, traj.valid)
 
         # --- Profile-vs-rho data. Host callback trims/subsamples valid frames. ---
-        cp = env_state.plasma.core
-        q_face = cp.q_face[0]  # (num_steps, n_rho+1)
-        q_cell = (q_face[:, :-1] + q_face[:, 1:]) / 2.0
         # Stack profiles in PROFILE_LABELS order: (num_steps, n_rho, n_profiles)
         profile_stack = jnp.stack(
             [
-                cp.T_e.value[0],
-                cp.T_i.value[0],
-                cp.n_e.value[0],
-                q_cell,
+                plasma.T_e[0],
+                plasma.T_i[0],
+                plasma.n_e[0],
+                plasma.q[0],
             ],
             axis=-1,
         )

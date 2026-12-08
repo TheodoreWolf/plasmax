@@ -16,18 +16,18 @@ task:
 
 torax:
   profile_conditions:
-    Ip: {0: 3.0e+6, 100: 9.0e+6}  # [A]
+    I_p: {0: 3.0e+6, 100: 9.0e+6}  # [A]
     T_i_right_bc: {0: 0.1, 100: 0.2}  # edge T_i BC [keV]
     T_e_right_bc: {0: 0.1, 100: 0.2}
     n_e_right_bc: {0: 0.1, 100: 0.28}  # edge density [fGW]
-    n_e_right_bc_is_fGW: true
-  numerics:
+    n_e_right_bc_is_f_GW: true
+  time_step_calculator:
     t_final: 100.0               # ramp-up only [s] → 1000 steps
   geometry:
-    geometry_configs:
-      0.0: {geometry_file: iter_advanced_ip030.eqdsk}
-      25.0: {geometry_file: iter_advanced_ip045.eqdsk}   # Ip crosses 4.5 MA
-      100.0: {geometry_file: iter_advanced_ip090.eqdsk}
+    geometry_file:
+      0.0: iter_advanced_ip030.eqdsk
+      25.0: iter_advanced_ip045.eqdsk   # I_p crosses 4.5 MA
+      100.0: iter_advanced_ip090.eqdsk
   sources:
     generic_current:
       fraction_of_total_current: {0: 0.15, 100: 0.5}

@@ -29,9 +29,9 @@ from plasmax.environment.schema import PlasmaxConfig
 from plasmax.wrappers import OracleWrappers
 
 _SNAPSHOT_PEDESTAL = {
-    "model_name": "set_T_ped_n_ped",
-    "set_pedestal": False,
-    "mode": "ADAPTIVE_TRANSPORT",
+    "mode": "adaptive_transport",
+    "structure_model": {"model_name": "no_pedestal"},
+    "formation_model": {"model_name": "prescribed"},
 }
 _ENCODED_STATE_FIELDS = (
     "rho_norm",
@@ -61,7 +61,7 @@ def captured_snapshot() -> PhaseSnapshot:
     assert bool(info.control_step_complete)
     assert not bool(info.terminated)
     return snapshot_from_state(
-        source_state.plasma.sim,
+        source_state.plasma,
         environment="test",
         source_backend="constant",
         source_step=1,
@@ -176,9 +176,9 @@ def test_rejects_wrong_profile_shape_and_kind(
 @pytest.mark.parametrize(
     "field, value, message",
     [
-        ("input_order", ["Ip"] * 15, "15 named inputs"),
+        ("input_order", ["I_p"] * 15, "15 named inputs"),
         ("history_row", [0.0] * 20, "21 columns"),
-        ("history_columns", ["Ip"] * 21, "21 columns"),
+        ("history_columns", ["I_p"] * 21, "21 columns"),
         ("history_length", 9, "history_length"),
         ("targets", {}, "betap, q95, li targets"),
     ],
@@ -211,17 +211,18 @@ def test_rebuild_then_projection_preserves_only_encoded_state_payload(
     destination_t_initial = 1.25
     env = make_test_env(
         config=_snapshot_test_config(
-            numerics={
+            time_step_calculator={
+                "calculator_type": "fixed",
                 "t_initial": destination_t_initial,
                 "t_final": 1.45,
-                "fixed_dt": 0.1,
+                "dt": 0.1,
             }
         ),
         initialization=captured_snapshot,
     )
     state, _ = env.init(jax.random.key(1))
     projected = snapshot_from_state(
-        state.plasma.sim,
+        state.plasma,
         environment=captured_snapshot.metadata.environment,
         source_backend="destination",
         source_step=0,
@@ -343,7 +344,7 @@ def test_all_tasks_explicitly_reference_yaml_initializations(
             reference, kind="kstar" if env == "kstar_worldmodel" else "torax"
         )
         assert doc.schema_version == 1
-        assert not {"T_i", "T_e", "n_e", "psi", "nbar"}.intersection(
+        assert not {"T_i", "T_e", "n_e", "psi", "n_e_bar"}.intersection(
             task.get("torax", {}).get("profile_conditions", {})
         )
         if env == "kstar_worldmodel":
@@ -403,10 +404,10 @@ def test_packaged_snapshot_rebuilds_two_backends_and_jits_first_steps() -> None:
 
     for name in ("T_i", "T_e", "n_e", "psi"):
         np.testing.assert_array_equal(
-            getattr(states["bohm_gyrobohm"].plasma.core, name).value,
-            getattr(states["cgm"].plasma.core, name).value,
+            getattr(states["bohm_gyrobohm"].plasma, name),
+            getattr(states["cgm"].plasma, name),
         )
     assert not np.allclose(
-        states["bohm_gyrobohm"].plasma.sim.core_transport.chi_face_ion,
-        states["cgm"].plasma.sim.core_transport.chi_face_ion,
+        states["bohm_gyrobohm"].plasma.sim.core_transport.total.chi_face_ion,
+        states["cgm"].plasma.sim.core_transport.total.chi_face_ion,
     )

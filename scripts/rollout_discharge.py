@@ -76,11 +76,10 @@ def _save_discharge_trajectories(
 ) -> None:
     """Save every numeric input required to redraw profiles without simulation."""
     arrays = trajectory_arrays(trajectory, env)
-    core = unwrap_to_env_state(trajectory.env_state).plasma.core
+    plasma = unwrap_to_env_state(trajectory.env_state).plasma
     arrays.update(rho_norm=rho, rho_face_norm=rho_face)
-    for name in ("T_e", "T_i", "n_e"):
-        arrays[name] = np.asarray(getattr(core, name).value)
-    arrays["q_face"] = np.asarray(core.q_face)
+    for name in ("T_e", "T_i", "n_e", "q_face"):
+        arrays[name] = np.asarray(getattr(plasma, name))
     np.savez_compressed(
         path,
         **arrays,
@@ -141,10 +140,10 @@ def _collect(
         "init_keys": np.asarray(jax.random.key_data(init_keys)),
         "obs": np.asarray(initial_info.obs),
         "q_min": np.asarray(initial.plasma.q_min),
-        "fgw_n_e_line_avg": np.asarray(initial.plasma.fgw_n_e_line_avg),
+        "f_GW_n_e_line_avg": np.asarray(initial.plasma.f_GW_n_e_line_avg),
     }
     for name in ("T_e", "T_i", "n_e"):
-        initial_arrays[name] = np.asarray(getattr(initial.plasma.core, name).value)
+        initial_arrays[name] = np.asarray(getattr(initial.plasma, name))
     for name, value in initial.phys_params.items():
         initial_arrays[f"physics/{name}"] = np.asarray(value)
         initial_arrays[f"first_step_physics/{name}"] = np.asarray(

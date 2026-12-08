@@ -28,7 +28,7 @@ world_model:
 # come from initialization.inputs; ActionRescaleWrapper maps [-1, 1] onto
 # these physical ranges.
 actuators:
-  - {name: Ip,      low: 0.3,   high: 0.8}    # MA
+  - {name: I_p,     low: 0.3,   high: 0.8}    # MA
   - {name: Elon,    low: 1.6,   high: 2.0}    # elongation (dimensionless)
   - {name: Up.Tri,  low: 0.1,   high: 0.5}    # upper triangularity
   - {name: Lo.Tri,  low: 0.5,   high: 0.9}    # lower triangularity
@@ -47,7 +47,7 @@ observations:
     # Engineering-proxy Gaussian sensor noise matching configs/wrappers.yaml
     # (Mazon et al., Nuclear Fusion 65 (2025) 113001, table 10) for KSTAR's
     # measured diagnostics:
-    # - Ip (1%), q95 (10%), and betap (10%) match configs/wrappers.yaml directly.
+    # - I_p (1%), q95 (10%), and betap (10%) match configs/wrappers.yaml directly.
     # - li uses 10% as the same equilibrium/current-profile proxy as q95/betap.
     # - Boundary/shape sensors (Elon, Up.Tri, Lo.Tri, In.Mid, Out.Mid) use a 1%
     #   magnetic-reconstruction proxy.
@@ -56,7 +56,7 @@ observations:
     #   controller references rather than physical sensors, so they have zero
     #   noise and zero delay.
     noise:
-      Ip: 0.01
+      I_p: 0.01
       Elon: 0.01
       Up.Tri: 0.01
       Lo.Tri: 0.01
@@ -69,7 +69,7 @@ observations:
       Pnb1b: 0.05
       Pnb1c: 0.05
     delay:
-      Ip: 0.1
+      I_p: 0.1
       Elon: 0.1
       Up.Tri: 0.1
       Lo.Tri: 0.1

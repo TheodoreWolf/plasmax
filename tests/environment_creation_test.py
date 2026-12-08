@@ -11,7 +11,7 @@ import numpy as np
 import pydantic
 import pytest
 from envelope import AutoResetWrapper, Continuous, Discrete, Environment, VmapWrapper
-from torax._src.torax_pydantic import model_config as torax_model_config
+from torax._src.torax_pydantic import config as torax_config_lib
 
 import plasmax
 from plasmax.environment import schema as schema_lib
@@ -214,7 +214,7 @@ class LoadEnvMergeTest:
         torax = merged["torax"]
         assert torax["plasma_composition"]["main_ion"] == {"D": 0.5, "T": 0.5}
         assert torax["sources"]["generic_particle"]["S_total"] == 2.05e20
-        assert torax["numerics"]["t_final"] == 440.0
+        assert torax["time_step_calculator"]["t_final"] == 440.0
         assert merged["observations"]["realistic"]["resolution"] == {
             "T_e": 5,
             "T_i": 5,
@@ -230,8 +230,11 @@ class LoadEnvMergeTest:
 
     def test_env_backend_merge_is_a_disjoint_union(self):
         merged = _merge_env_and_backend("iter/hybrid/flattop", "cgm")
-        assert merged["torax"]["numerics"]["t_final"] == 440.0
-        assert merged["torax"]["transport"]["model_name"] == "CGM"
+        assert merged["torax"]["time_step_calculator"]["t_final"] == 440.0
+        assert (
+            merged["torax"]["transport"]["core_transport_models"]["cgm"]["model_name"]
+            == "cgm"
+        )
         assert merged["torax"]["solver"]["solver_type"] == "linear"
         assert merged["stepping"] == {"max_event_substeps": 1}
 
@@ -248,12 +251,16 @@ class LoadEnvMergeTest:
         assert "solver" not in env["torax"]
 
         bg_b = load_backend("bohm_gyrobohm_step")
-        assert bg_b["torax"]["transport"]["model_name"] == "bohm-gyrobohm"
-        assert bg_b["torax"]["transport"]["chi_e_bohm_multiplier"] == 0.15
+        bg_b_model = bg_b["torax"]["transport"]["core_transport_models"][
+            "bohm_gyrobohm"
+        ]
+        assert bg_b_model["model_name"] == "bohm_gyrobohm"
+        assert bg_b_model["chi_e_bohm_multiplier"] == 0.15
 
         spherical = _merge_env_and_backend(_STEP_ENV, "tglfnn_spherical")
-        assert spherical["torax"]["transport"]["machine"] == "step"
-        assert "chi_e_bohm_multiplier" not in spherical["torax"]["transport"]
+        spherical_models = spherical["torax"]["transport"]["core_transport_models"]
+        assert spherical_models["tglfnn_ukaea"]["machine"] == "step"
+        assert "bohm_gyrobohm" not in spherical_models
 
     def test_all_registered_backend_pairs_merge_without_duplicate_leaves(self):
         for env, backends in valid_env_backend_combos().items():
@@ -310,7 +317,7 @@ class FinalSchemaTest:
     def test_parse_env_and_backend_returns_frozen_final_torax_schema(self):
         config = parse_env_and_backend(_MOCK_ENV, _MOCK_BACKEND)
         assert isinstance(config, PlasmaxConfig)
-        assert isinstance(config.torax, torax_model_config.ToraxConfig)
+        assert isinstance(config.torax, torax_config_lib.ToraxConfig)
         assert config.environment_key == _MOCK_ENV
         with pytest.raises(pydantic.ValidationError, match="frozen"):
             config.environment_key = "other"
@@ -340,7 +347,7 @@ class FinalSchemaTest:
         assert config.world_model.weights_path.is_file()
         assert config.world_model.max_steps_in_episode == 100
         assert [a.name for a in config.actuators] == [
-            "Ip",
+            "I_p",
             "Elon",
             "Up.Tri",
             "Lo.Tri",

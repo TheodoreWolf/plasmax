@@ -69,12 +69,12 @@ def _build_env(
         # default, which would silently define different tasks.
         reward_fn = functools.partial(
             rewards_lib.lh_transition,
-            t_final=float(cfg.torax.numerics.t_final),
+            t_final=float(cfg.torax.time_step_calculator.t_final),
         )
     elif reward_fn is rewards_lib.noninductive_ramp:
-        # Under a loop-voltage boundary condition TORAX uses Ip only as the
+        # Under a loop-voltage boundary condition TORAX uses I_p only as the
         # initial current; its schedule is the task's reference trajectory.
-        ip = cfg.torax.profile_conditions.Ip
+        ip = cfg.torax.profile_conditions.I_p
         reward_fn = functools.partial(
             rewards_lib.noninductive_ramp,
             ip_reference=(tuple(map(float, ip.time)), tuple(map(float, ip.value))),

@@ -22,12 +22,12 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
-    "jax>=0.10.1",
+    "jax>=0.11.1",
     "jax-envelope~=0.6.1",
     "numpy>2",
     "pydantic>=2",
     "pyyaml",
-    "torax>=1.4.1,<=1.4.3",
+    "torax>=2.0.0",
 ]
 
 [dependency-groups]
@@ -60,13 +60,6 @@ artifacts = [
 
 [project.urls]
 Repository = "https://github.com/TheodoreWolf/plasmax"
-
-[tool.uv]
-# TORAX 1.4.3 still pins fusion-surrogates 0.4.6, whose TGLFNN extra pins 0.1.0.
-# Retain the compatible final weights until TORAX adopts fusion-surrogates 0.4.7.
-override-dependencies = [
-    "tglfnn-ukaea==0.2.0",
-]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]

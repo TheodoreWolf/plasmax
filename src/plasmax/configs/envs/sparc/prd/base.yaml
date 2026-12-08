@@ -12,9 +12,11 @@ torax:
   geometry:
     # The released diverted GEQDSK has open/noisy contours in its outermost
     # 2.75% of poloidal flux. 0.9725 is the largest tested value (to 1e-4)
-    # for which TORAX constructs monotone closed-surface volumes; the source
-    # equilibrium remains byte-for-byte unchanged.
+    # for which TORAX constructs monotone closed-surface volumes; refining the
+    # 129x129 psi spline grid to 256 closes the outermost surface cleanly in
+    # TORAX v2 without altering the vendored equilibrium.
     last_surface_factor: 0.9725
+    target_psi_grid_resolution: 256
   plasma_composition:
     Z_eff: 1.5
   sources:
@@ -46,15 +48,11 @@ torax:
     # tokamaks/sparc.yaml. Z_eff (above) and the radiation_multiplier
     # randomization stay scenario-owned.
   pedestal:
-    model_name: set_T_ped_n_ped
-    set_pedestal: true
-    mode: ADAPTIVE_TRANSPORT
-    formation_model:
-      model_name: martin_scaling
-    T_i_ped: 4.283
-    T_e_ped: 4.282
-    n_e_ped: 2.864e+20
-    rho_norm_ped_top: 0.94
+    structure_model:
+      T_i_top: 4.283
+      T_e_top: 4.282
+      n_e_top: 2.864e+20
+      rho_norm_top: 0.94
   # The short crash is an internal event; the environment then completes the
   # remainder of the physical control interval with the action held constant.
   mhd:

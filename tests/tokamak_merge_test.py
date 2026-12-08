@@ -28,7 +28,7 @@ class ScenarioLayerMergeTest:
         fragments: dict[str, dict[str, object]] = {
             "tokamaks/test_device.yaml": {
                 "torax": {
-                    "numerics": {"t_final": 1.0, "fixed_dt": 0.25},
+                    "time_step_calculator": {"t_final": 1.0, "dt": 0.25},
                     "pedestal": {"T_i_ped": 1.0, "T_e_ped": 2.0},
                 },
                 "observations": {"realistic": {"resolution": {"T_e": 1, "T_i": 2}}},
@@ -37,16 +37,16 @@ class ScenarioLayerMergeTest:
                 "tokamak": "test_device",
                 "scenario": "test_scenario",
                 "torax": {
-                    "numerics": {"t_final": 2.0},
+                    "time_step_calculator": {"t_final": 2.0},
                     "pedestal": {"T_i_ped": 3.0},
                 },
             },
             "envs/test_device/test_scenario/rampup.yaml": {
-                "torax": {"numerics": {"t_final": 3.0}},
+                "torax": {"time_step_calculator": {"t_final": 3.0}},
                 "observations": {"realistic": {"resolution": {"T_e": 3}}},
             },
             "envs/test_device/test_scenario/flattop.yaml": {
-                "torax": {"numerics": {"t_final": 4.0}},
+                "torax": {"time_step_calculator": {"t_final": 4.0}},
                 "observations": {"realistic": {"resolution": {"T_e": 4}}},
             },
             "wrappers.yaml": {
@@ -74,9 +74,9 @@ class ScenarioLayerMergeTest:
             # The shared base overrides one device leaf and retains its sibling.
             assert merged["torax"]["pedestal"] == {"T_i_ped": 3.0, "T_e_ped": 2.0}
             # Each phase wins over the base without dropping device defaults.
-            assert merged["torax"]["numerics"] == {
+            assert merged["torax"]["time_step_calculator"] == {
                 "t_final": t_final,
-                "fixed_dt": 0.25,
+                "dt": 0.25,
             }
             # Wrappers apply last, while unrelated nested fields still survive.
             assert merged["observations"]["realistic"]["resolution"] == {
@@ -108,27 +108,27 @@ class TokamakMergeTest:
         m = _merge("iter/baseline/flattop")
         # Env-set scalars survive the merge.
         assert m["torax"]["plasma_composition"]["Z_eff"] == 1.7
-        assert m["torax"]["numerics"]["t_final"] == 200.0
+        assert m["torax"]["time_step_calculator"]["t_final"] == 200.0
         assert (
             m["torax"]["geometry"]["geometry_file"]
             == "references/iter_baseline_450s.eqdsk"
         )
         # Device-level torax fields come from the tokamak.
         assert m["torax"]["plasma_composition"]["main_ion"] == {"D": 0.5, "T": 0.5}
-        assert m["torax"]["numerics"]["resistivity_multiplier"] == 1
+        assert m["torax"]["numerics"]["current_diffusion_time_reduction_factor"] == 1
         assert m["torax"]["geometry"]["cocos"] == 7
         # Raw composition retains provenance; final validation strips it.
         assert m["tokamak"] == "iter"
 
     def test_scenario_base_shared_across_phases_with_phase_overrides(self):
         # base.yaml holds the physics common to a scenario's phases; each phase
-        # file overlays only its deltas (Ip schedule, t_final, geometry, ...).
+        # file overlays only its deltas (I_p schedule, t_final, geometry, ...).
         rampup = _merge("iter/hybrid/rampup")
         flattop = _merge("iter/hybrid/flattop")
         # The physical hot reference keeps the exact upstream pedestal; the
         # constrained cold anchor keeps the upstream ramp-up pedestal.
-        assert rampup["torax"]["pedestal"]["T_i_ped"] == 1.0
-        assert flattop["torax"]["pedestal"]["T_i_ped"] == 4.5
+        assert rampup["torax"]["pedestal"]["structure_model"]["T_i_top"] == 1.0
+        assert flattop["torax"]["pedestal"]["structure_model"]["T_i_top"] == 4.5
         for merged in (rampup, flattop):
             assert merged["physics_randomization"]
         # The ramp source is exact upstream. The flat top uses the transferred
@@ -140,11 +140,11 @@ class TokamakMergeTest:
         assert rampup_actuators["P_nbi"]["init"] == 20.0e6
         assert flattop_actuators["P_nbi"]["init"] == 51.0e6
         # Phase deltas differ and win over base.
-        assert rampup["torax"]["numerics"]["t_final"] == 100.0
-        assert rampup["torax"]["numerics"]["fixed_dt"] == 0.1
-        assert flattop["torax"]["numerics"]["t_final"] == 440.0
-        assert flattop["torax"]["numerics"]["fixed_dt"] == 0.1
-        assert "geometry_configs" in rampup["torax"]["geometry"]
+        assert rampup["torax"]["time_step_calculator"]["t_final"] == 100.0
+        assert rampup["torax"]["time_step_calculator"]["dt"] == 0.1
+        assert flattop["torax"]["time_step_calculator"]["t_final"] == 440.0
+        assert flattop["torax"]["time_step_calculator"]["dt"] == 0.1
+        assert isinstance(rampup["torax"]["geometry"]["geometry_file"], dict)
         assert (
             flattop["torax"]["geometry"]["geometry_file"] == "iter_hybrid_ip105.eqdsk"
         )
@@ -165,10 +165,14 @@ class RadiationBackendIndependenceTest:
             "tglfnn_nr",
             "bohm_gyrobohm",
         ):
-            rampup = _merge("iter/hybrid/rampup", backend)["torax"]["numerics"]
-            flattop = _merge("iter/hybrid/flattop", backend)["torax"]["numerics"]
-            assert (rampup["t_final"], rampup["fixed_dt"]) == (100.0, 0.1)
-            assert (flattop["t_final"], flattop["fixed_dt"]) == (440.0, 0.1)
+            rampup = _merge("iter/hybrid/rampup", backend)["torax"][
+                "time_step_calculator"
+            ]
+            flattop = _merge("iter/hybrid/flattop", backend)["torax"][
+                "time_step_calculator"
+            ]
+            assert (rampup["t_final"], rampup["dt"]) == (100.0, 0.1)
+            assert (flattop["t_final"], flattop["dt"]) == (440.0, 0.1)
 
     def test_iter_source_stack_identical_across_backends(self):
         for backend in (
@@ -251,7 +255,7 @@ class SawtoothMergeTest:
         # A QLKNN-only input clamp would double-count the physical crash model
         # and make q=1 handling backend-specific.
         transport = _merge("iter/hybrid/flattop", "qlknn")["torax"]["transport"]
-        assert transport["q_sawtooth_proxy"] is False
+        assert transport["core_transport_models"]["qlknn"]["q_sawtooth_proxy"] is False
 
 
 class SparcMergeTest:
@@ -266,10 +270,7 @@ class SparcMergeTest:
 
     def test_reduced_field_uses_its_own_geometry(self):
         m = _merge("sparc/reduced_field/rampup")
-        stems = {
-            v["geometry_file"]
-            for v in m["torax"]["geometry"]["geometry_configs"].values()
-        }
+        stems = set(m["torax"]["geometry"]["geometry_file"].values())
         assert stems == {
             "sparc_reduced_field_ip010.eqdsk",
             "sparc_reduced_field_ip020.eqdsk",

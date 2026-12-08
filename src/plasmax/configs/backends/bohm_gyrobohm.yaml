@@ -6,22 +6,23 @@
 
 physics_randomization:
   # BgB coefficients use a provisional +/-10% model-form prior.
-  transport_model.chi_e_bohm_multiplier: {relative: [0.9, 1.1]}
-  transport_model.chi_i_bohm_multiplier: {relative: [0.9, 1.1]}
-  transport_model.chi_e_gyrobohm_multiplier: {relative: [0.9, 1.1]}
-  transport_model.chi_i_gyrobohm_multiplier: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.bohm_gyrobohm.chi_e_bohm_multiplier: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.bohm_gyrobohm.chi_i_bohm_multiplier: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.bohm_gyrobohm.chi_e_gyrobohm_multiplier: {relative: [0.9, 1.1]}
+  transport_model.core_transport_models.bohm_gyrobohm.chi_i_gyrobohm_multiplier: {relative: [0.9, 1.1]}
 
 torax:
   transport:
-    model_name: bohm-gyrobohm
+    core_transport_models:
+      bohm_gyrobohm:
+        model_name: bohm_gyrobohm
     chi_min: 0.15
     chi_max: 100.0
-    smooth_everywhere: true
     smoothing_width: 0.05
   solver:
     solver_type: linear
-    use_predictor_corrector: true
-    n_corrector_steps: 10
+    use_fixed_point: true
+    n_fixed_point_iterations: 10
     chi_pereverzev: 30
     D_pereverzev: 15
     use_pereverzev: true

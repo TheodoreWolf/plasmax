@@ -19,17 +19,17 @@ task:
 
 torax:
   profile_conditions:
-    Ip: {0: 15.0e+6, 40: 1.5e+6}  # [A]
+    I_p: {0: 15.0e+6, 40: 1.5e+6}  # [A]
     T_i_right_bc: {0: 0.855, 40: 0.1}
     T_e_right_bc: {0: 0.62, 40: 0.1}
     n_e_right_bc: {0: 5.72e+19, 40: 1.0e+19}
-  numerics:
+  time_step_calculator:
     t_final: 40.0                # ramp-down only [s] → 400 steps
   geometry:
-    geometry_configs:
-      0.0: {geometry_file: references/iter_baseline_450s.eqdsk}
-      31.1: {geometry_file: iter_baseline_ip045.eqdsk}   # Ip crosses 4.5 MA
-      35.6: {geometry_file: iter_baseline_ip030.eqdsk}   # Ip crosses 3 MA
+    geometry_file:
+      0.0: references/iter_baseline_450s.eqdsk
+      31.1: iter_baseline_ip045.eqdsk   # I_p crosses 4.5 MA
+      35.6: iter_baseline_ip030.eqdsk   # I_p crosses 3 MA
   sources:
     generic_heat:
       P_total: 3.22e+7

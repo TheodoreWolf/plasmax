@@ -10,12 +10,6 @@ physics_randomization:
   pedestal.formation_model.P_LH_prefactor: {relative: [0.8, 1.25]}
 
 torax:
-  numerics:
-    # max_dt is inert under the fixed calculator, but keep the literature-
-    # qualified 0.1 s limit explicit for every backend and future calculator.
-    max_dt: 0.1
-    chi_timestep_prefactor: 50
-    dt_reduction_factor: 3
   neoclassical:
     bootstrap_current:
       model_name: redl
@@ -26,12 +20,13 @@ torax:
       model_name: angioni_sauter
       use_shaing_ion_correction: true
   pedestal:
-    model_name: set_T_ped_n_ped
-    set_pedestal: true
     # Enforce pedestal targets through transport, never hidden heat/particle
     # sources. Scenarios provide the machine/discharge-specific target values.
-    mode: ADAPTIVE_TRANSPORT
+    mode: adaptive_transport
+    structure_model:
+      model_name: set_T_top_n_top
     formation_model:
       model_name: martin_scaling
   time_step_calculator:
     calculator_type: fixed
+    dt_backtracking_factor: 3

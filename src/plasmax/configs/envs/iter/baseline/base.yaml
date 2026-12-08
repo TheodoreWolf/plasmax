@@ -21,7 +21,7 @@ torax:
   plasma_composition:
     Z_eff: 1.7
   profile_conditions:
-    n_e_right_bc_is_fGW: false
+    n_e_right_bc_is_f_GW: false
   sources:
     generic_particle:
       # ITPA NBI particle source, projected by total, dV-weighted centroid,
@@ -59,11 +59,12 @@ torax:
     ei_exchange:
       Qei_multiplier: 1.0
   pedestal:
-    T_i_ped: 4.727
-    T_e_ped: 4.556
-    n_e_ped: 7.474e+19
-    n_e_ped_is_fGW: false
-    rho_norm_ped_top: 0.94
+    structure_model:
+      T_i_top: 4.727
+      T_e_top: 4.556
+      n_e_top: 7.474e+19
+      n_e_top_is_f_GW: false
+      rho_norm_top: 0.94
   geometry:
     # Smallest contour contraction that closes every surface in the released
     # 71x71 ITPA equilibrium when TORAX constructs its geometry.

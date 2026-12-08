@@ -23,7 +23,7 @@ torax:
     Z_eff: 1.6
   # Boundary density is absolute; each phase references its resolved profiles.
   profile_conditions:
-    n_e_right_bc_is_fGW: false
+    n_e_right_bc_is_f_GW: false
   # sources — magnitudes used at reset; the RL agent overrides P_nbi / P_eccd /
   # rho_eccd / gas_puff_rate each step. The driven-current *fraction* is
   # phase-specific (low during ramps, high at flat-top) and set per phase.
@@ -57,11 +57,12 @@ torax:
   # pedestal — ITER hybrid H-mode target values. The backend supplies the
   # pedestal model and source-free L-H formation rule for the transport family.
   pedestal:
-    T_i_ped: 4.5
-    T_e_ped: 4.5
-    n_e_ped: 6.2e+19
-    n_e_ped_is_fGW: false
-    rho_norm_ped_top: 0.9
+    structure_model:
+      T_i_top: 4.5
+      T_e_top: 4.5
+      n_e_top: 6.2e+19
+      n_e_top_is_f_GW: false
+      rho_norm_top: 0.9
     formation_model:
       sharpness: 10
   # The short crash is an internal event; the environment then completes the

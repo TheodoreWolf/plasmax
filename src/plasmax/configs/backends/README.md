@@ -64,7 +64,7 @@ neoclassical, pedestal, numerical, and randomization stack in `tokamaks/step.yam
 
 | Solver | How | Cost | When |
 |--------|-----|------|------|
-| **linear** (theta-method + predictor–corrector) | Fixed-point: freeze coefficients at the previous iterate, solve the linear system, repeat `n_corrector_steps` times | Cheap per step; vectorises cleanly under `vmap` | Default for RL training/rollout. Lower accuracy over stiff transients. |
+| **linear** (theta-method + predictor–corrector) | Fixed-point: freeze coefficients at the previous iterate, solve the linear system, repeat `n_fixed_point_iterations` times | Cheap per step; vectorises cleanly under `vmap` | Default for RL training/rollout. Lower accuracy over stiff transients. |
 | **newton_raphson** | Gradient-based; JAX auto-diffs the Jacobian, iterates residual → 0, with line search + adaptive `dt` fallback | Model-dependent; can exceed 100× linear cost when differentiating an NN transport model on CPU. **Serialises poorly under `vmap`** (every vmapped env blocks on the slowest one's Newton iterations). | Highly nonlinear/stiff cases where linear convergence is inadequate. |
 | **optimizer** | Recasts the PDE residual as a loss, minimised via jaxopt | Similar to NR | TORAX flags it "relatively untested" — not used by any backend here. |
 
@@ -74,7 +74,7 @@ backends use the linear solver with predictor-corrector iterations;
 
 ### Fixed-duration control steps
 
-`torax.numerics.fixed_dt` is the external RL control interval, not a promise
+`torax.time_step_calculator.dt` is the external RL control interval, not a promise
 that TORAX will accept one PDE solve of that size. A transition holds its
 action and randomized runtime provider fixed while completing the interval
 with bounded internal solves. `stepping.max_solver_substeps` is normally
@@ -88,10 +88,10 @@ Transition info exposes `internal_steps`, `sawtooth_crashes`,
 with otherwise finite values terminates with code `3` at its actual partial
 time; a successful transition lands exactly on the configured control grid.
 After each internal step, NaN or infinity in checked profiles or critical
-outputs (including `P_cyclotron_e`, `P_SOL_total`, and `P_LH`) stops advancement
-with code `4` (`INVALID_STATE`). Nonfinite observations or the checked
-Greenwald value also produce code `4`, which takes precedence over code `3` and
-physical disruption codes.
+outputs (including `P_cyclotron_radiation_e`, `P_SOL_total`, and `P_LH_martin`)
+stops advancement with code `4` (`INVALID_STATE`). Nonfinite observations or the
+checked Greenwald value also produce code `4`, which takes precedence over code
+`3` and physical disruption codes.
 
 Code `4` rejects the entire control transition: the core returns its input
 `EnvState` unchanged, including time, `prev_action`, and physics parameters,

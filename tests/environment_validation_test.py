@@ -38,7 +38,17 @@ class ValidateActuatorSpecsTest:
             validate_actuator_specs([_spec("P_eccd")], self._provider)
 
     def test_configured_source_passes(self):
-        provider = _provider(extra_config={"sources": {"ecrh": {"P_total": 5e6}}})
+        provider = _provider(
+            extra_config={
+                "sources": {
+                    "ecrh": {
+                        "P_total": 5e6,
+                        "gaussian_location": 0.3,
+                        "gaussian_width": 0.1,
+                    }
+                }
+            }
+        )
         validate_actuator_specs([_spec("P_eccd")], provider)  # no raise
 
 
@@ -62,30 +72,60 @@ class ValidatePhysicsRandomizationTest:
         with pytest.raises(ValueError, match="low < high"):
             validate_physics_randomization(
                 {
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                        absolute=(1.0, 0.5)
+                    "numerics.current_diffusion_time_reduction_factor": (
+                        PhysicsRandomizationSpec(absolute=(1.0, 0.5))
                     )
                 },
                 self._provider,
             )
 
     def test_scalar_randomization_survives_environment_step(self):
+        path = "numerics.current_diffusion_time_reduction_factor"
         env = PhysicsRandomizationWrapper(
             make_test_env(
                 physics_randomization={
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                        absolute=(0.5, 1.5)
-                    )
+                    path: PhysicsRandomizationSpec(absolute=(0.5, 1.5))
                 }
             )
         )
         state, _ = env.init(jax.random.key(0))
         action = jnp.asarray((env.action_space.low + env.action_space.high) / 2)
         next_state, info = env.step(state, action)
-        np_value = unwrap_to_env_state(next_state).phys_params[
-            "numerics.resistivity_multiplier"
-        ]
+        np_value = unwrap_to_env_state(next_state).phys_params[path]
         assert 0.5 <= float(np_value) <= 1.5
+        assert not bool(info.terminated)
+        assert not bool(info.truncated)
+
+    def test_spatially_uniform_2d_randomization_survives_environment_step(self):
+        path = "transport_model.core_transport_models.prescribed.chi_i"
+        from helpers import make_test_config
+
+        cfg = make_test_config(
+            transport={
+                "core_transport_models": {
+                    "prescribed": {
+                        "model_name": "prescribed",
+                        "chi_i": 1.0,
+                        "chi_e": 1.0,
+                        "D_e": 0.1,
+                        "V_e": 0.0,
+                    }
+                }
+            }
+        )
+        env = PhysicsRandomizationWrapper(
+            make_test_env(
+                config=cfg,
+                physics_randomization={
+                    path: PhysicsRandomizationSpec(relative=(0.9, 1.1))
+                },
+            )
+        )
+        state, _ = env.init(jax.random.key(0))
+        action = jnp.asarray((env.action_space.low + env.action_space.high) / 2)
+        next_state, info = env.step(state, action)
+        np_value = unwrap_to_env_state(next_state).phys_params[path]
+        assert 0.9 <= float(np_value) <= 1.1
         assert not bool(info.terminated)
         assert not bool(info.truncated)
 
@@ -100,10 +140,10 @@ class ValidatePhysicsRandomizationTest:
         )
 
     def test_array_randomization_rejected_at_construction(self):
-        with pytest.raises(ValueError, match="floating-point scalar"):
+        with pytest.raises(ValueError, match="spatially varying TimeVaryingArray"):
             make_test_env(
                 physics_randomization={
-                    "plasma_composition.Z_eff": PhysicsRandomizationSpec(
+                    "profile_conditions.T_e": PhysicsRandomizationSpec(
                         absolute=(1.0, 2.0)
                     )
                 }
@@ -113,8 +153,8 @@ class ValidatePhysicsRandomizationTest:
         with pytest.raises(ValueError, match="continuous absolute or relative"):
             validate_physics_randomization(
                 {
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                        choices=(0, 1, 2)
+                    "numerics.current_diffusion_time_reduction_factor": (
+                        PhysicsRandomizationSpec(choices=(0, 1, 2))
                     )
                 },
                 self._provider,
@@ -122,12 +162,20 @@ class ValidatePhysicsRandomizationTest:
 
     def test_time_varying_schedule_with_zero_t0_rejected(self):
         provider = _provider(
-            extra_config={"numerics": {"resistivity_multiplier": {0.0: 0.0, 10.0: 2.0}}}
+            extra_config={
+                "sources": {
+                    "generic_heat": {
+                        "P_total": {0.0: 0.0, 10.0: 5e6},
+                        "gaussian_location": 0.0,
+                        "gaussian_width": 0.25,
+                    }
+                }
+            }
         )
         with pytest.raises(ValueError, match="zero t=0 nominal"):
             validate_physics_randomization(
                 {
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
+                    "sources.generic_heat.P_total": PhysicsRandomizationSpec(
                         relative=(0.8, 1.2)
                     )
                 },

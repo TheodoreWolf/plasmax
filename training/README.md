@@ -73,6 +73,9 @@ environment. New artifacts use format version 2 and contain no policy setpoint.
 Version-1 artifacts are rejected; evaluate them with the code revision that
 created them. There is no legacy checkpoint reader or training-resumption API.
 PPO accepts `--no-save-policy` to skip policy export and W&B model artifacts.
+With one seed, PPO's `--save-eval-policies` also exports the policy at every
+evaluation, including the initial one (named `<run>-evalNN-seed<seed>.msgpack`
+when `--checkpoint-dir` is set, or unique paths under `outputs/policies`).
 
 ```python
 import jax

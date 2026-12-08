@@ -65,11 +65,10 @@ def _sha256(path: Path) -> str:
 
 def _time_zero_geometry_file(env: str) -> str:
     geometry = _merge_env_and_backend(env, _reference_backend(env))["torax"]["geometry"]
-    configurations = geometry.get("geometry_configs")
-    if configurations:
-        first = configurations[min(configurations, key=float)]
-        return str(first["geometry_file"])
-    return str(geometry["geometry_file"])
+    geometry_file = geometry["geometry_file"]
+    if isinstance(geometry_file, dict):
+        return str(geometry_file[min(geometry_file, key=float)])
+    return str(geometry_file)
 
 
 def test_manifest_covers_every_physical_environment_and_pins_artifacts() -> None:
@@ -133,10 +132,14 @@ def test_backend_context_changes_dynamics_but_not_the_reset() -> None:
     signatures = {}
     for backend in sorted(valid_env_backend_combos()[env]):
         torax = _config(env, backend).torax.model_dump(mode="json")
+        models = torax["transport"]["core_transport_models"]
+        model_signatures = tuple(
+            (name, spec["model_name"], spec.get("machine"))
+            for name, spec in sorted(models.items())
+        )
         signatures[backend] = (
-            torax["transport"]["model_name"],
+            model_signatures,
             torax["solver"]["solver_type"],
-            torax["transport"].get("machine"),
         )
     assert len(set(signatures.values())) == len(signatures)
     payloads = [_payload(env, backend) for backend in signatures]

@@ -148,7 +148,7 @@ class PlasmaxEnvContractTest:
         _assert_same_pytree_values(state1.phys_params, state2.phys_params)
 
     def test_step_advances_time_by_dt(self):
-        # t_final=0.2, fixed_dt=0.1: the first transition lands at t=0.1.
+        # t_final=0.2, dt=0.1: the first transition lands at t=0.1.
         state, _ = self._env.init(self._key)
         t_before = state.plasma.t
         new_state, _ = self._env.step(state, _ACTION)
@@ -316,7 +316,7 @@ class DisruptionContractTest:
         _stub_torax_step(
             monkeypatch,
             solver_error=1,
-            post_updates={"P_LH": np.nan} if invalid else None,
+            post_updates={"P_LH_martin": np.nan} if invalid else None,
         )
         _, state, info = self._step_with(disruption)
         assert jnp.all(jnp.isfinite(info.obs))
@@ -326,7 +326,9 @@ class DisruptionContractTest:
         expected = 0.0 if invalid else jnp.arcsinh(state.plasma.Q_fusion / 2)
         np.testing.assert_allclose(info.reward, expected, rtol=1e-6, atol=0.0)
 
-    @pytest.mark.parametrize("field", ["P_cyclotron_e", "P_SOL_total", "P_LH"])
+    @pytest.mark.parametrize(
+        "field", ["P_cyclotron_radiation_e", "P_SOL_total", "P_LH_martin"]
+    )
     @pytest.mark.parametrize("invalid_value", [np.nan, np.inf, -np.inf])
     def test_nonfinite_derived_output_restores_entire_input_state(
         self, monkeypatch, field, invalid_value
@@ -345,8 +347,8 @@ class DisruptionContractTest:
             disruption=disruption,
             reward_fn=finite_reward,
             physics_randomization={
-                "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                    absolute=(0.5, 1.5)
+                "numerics.current_diffusion_time_reduction_factor": (
+                    PhysicsRandomizationSpec(absolute=(0.5, 1.5))
                 )
             },
         )
@@ -368,7 +370,9 @@ class DisruptionContractTest:
         assert jax.tree.structure(info) == jax.tree.structure(init_info)
         assert _leaf_signature(info) == _leaf_signature(init_info)
 
-    @pytest.mark.parametrize("field", ["P_cyclotron_e", "P_SOL_total", "P_LH"])
+    @pytest.mark.parametrize(
+        "field", ["P_cyclotron_radiation_e", "P_SOL_total", "P_LH_martin"]
+    )
     def test_finite_negative_derived_output_is_accepted(self, monkeypatch, field):
         _stub_torax_step(monkeypatch, post_updates={field: -1.0})
         disruption = DisruptionConfig(
@@ -416,7 +420,7 @@ class DisruptionContractTest:
     def test_invalid_custom_reward_receives_restored_state_and_clipped_action(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _stub_torax_step(monkeypatch, post_updates={"P_LH": np.nan})
+        _stub_torax_step(monkeypatch, post_updates={"P_LH_martin": np.nan})
 
         def reward_fn(
             state: core_lib.EnvState,
@@ -427,7 +431,7 @@ class DisruptionContractTest:
             # Both the restored physical outputs and previous action are observable.
             restored = (
                 (next_state.plasma.t == state.plasma.t)
-                & (next_state.plasma.P_LH == state.plasma.P_LH)
+                & (next_state.plasma.P_LH_martin == state.plasma.P_LH_martin)
                 & jnp.all(next_state.prev_action == state.prev_action)
             )
             return jnp.where(
@@ -586,7 +590,7 @@ class DisruptionContractTest:
         _stub_torax_step(
             monkeypatch,
             solver_error=int(code == 3),
-            post_updates={"P_LH": np.nan} if code == 4 else None,
+            post_updates={"P_LH_martin": np.nan} if code == 4 else None,
         )
         disruption = DisruptionConfig(
             q_min_threshold=1e9 if code == 1 else -1e9,
@@ -683,7 +687,7 @@ class StateNoiseResetTest:
             state.plasma.geo,
         )
         np.testing.assert_allclose(
-            cp.internal_plasma_energy.W_thermal_total,
+            state.plasma.W_thermal_total,
             w_total,
             rtol=1e-6,
             atol=0.0,
@@ -693,9 +697,9 @@ class StateNoiseResetTest:
         env = make_test_env(state_noise_config={"T_i": 0.01, "T_e": 0.02, "n_e": 0.03})
         state, info = jax.jit(env.init)(jax.random.key(7))
         assert jnp.all(jnp.isfinite(info.obs))
-        assert jnp.all(jnp.isfinite(state.plasma.core.T_i.value))
-        assert jnp.all(jnp.isfinite(state.plasma.core.T_e.value))
-        assert jnp.all(jnp.isfinite(state.plasma.core.n_e.value))
+        assert jnp.all(jnp.isfinite(state.plasma.T_i))
+        assert jnp.all(jnp.isfinite(state.plasma.T_e))
+        assert jnp.all(jnp.isfinite(state.plasma.n_e))
 
 
 class ObsFnTest:
@@ -741,7 +745,12 @@ class ObsFnTest:
 class SafeHorizonTest:
     def test_fixed_dt_must_advance_floating_point_time(self):
         config = make_test_config(
-            numerics={"t_initial": 1.0, "t_final": 1.1, "fixed_dt": 1e-20}
+            time_step_calculator={
+                "calculator_type": "fixed",
+                "t_initial": 1.0,
+                "t_final": 1.1,
+                "dt": 1e-20,
+            }
         )
         with pytest.raises(ValueError, match="does not advance"):
             _derive_safe_max_steps(config)
@@ -750,9 +759,10 @@ class SafeHorizonTest:
 class PhysicalControlGridTest:
     def test_time_varying_fixed_dt_is_resolved_at_each_transition_start(self):
         config = make_test_config(
-            numerics={
+            time_step_calculator={
+                "calculator_type": "fixed",
                 "t_final": 0.16,
-                "fixed_dt": {0.0: 0.04, 0.07: 0.06},
+                "dt": {0.0: 0.04, 0.07: 0.06},
                 "exact_t_final": True,
             }
         )
@@ -772,9 +782,10 @@ class PhysicalControlGridTest:
 
     def test_exact_final_clamps_non_integral_last_control_interval(self):
         config = make_test_config(
-            numerics={
+            time_step_calculator={
+                "calculator_type": "fixed",
                 "t_final": 0.25,
-                "fixed_dt": 0.1,
+                "dt": 0.1,
                 "exact_t_final": True,
             }
         )
@@ -795,7 +806,7 @@ class PhysicalControlGridTest:
 class PhysicsRandomizationTest:
     """Per-transition randomization consumes the wrapper-owned key."""
 
-    _PATH = "numerics.resistivity_multiplier"
+    _PATH = "numerics.current_diffusion_time_reduction_factor"
     _RANGE = (0.5, 0.9)
 
     @classmethod
@@ -816,7 +827,9 @@ class PhysicsRandomizationTest:
         with pytest.raises(ValueError, match="physical control interval"):
             make_test_env(
                 physics_randomization={
-                    "numerics.fixed_dt": PhysicsRandomizationSpec(absolute=(0.05, 0.15))
+                    "time_step_calculator.dt": PhysicsRandomizationSpec(
+                        absolute=(0.05, 0.15)
+                    )
                 }
             )
 
@@ -838,11 +851,12 @@ class PhysicsRandomizationTest:
     ) -> None:
         bounds = (0.5, 1.5)
         config = make_test_config(
-            numerics={
+            time_step_calculator={
+                "calculator_type": "fixed",
                 "t_final": 0.2,
-                "fixed_dt": 0.1,
-                "resistivity_multiplier": nominal,
-            }
+                "dt": 0.1,
+            },
+            numerics={"current_diffusion_time_reduction_factor": nominal},
         )
         absolute_env = PhysicsRandomizationWrapper(
             make_test_env(
@@ -981,8 +995,8 @@ class PlasmaxEnvTransformContractTest:
         env = PhysicsRandomizationWrapper(
             make_test_env(
                 physics_randomization={
-                    "numerics.resistivity_multiplier": PhysicsRandomizationSpec(
-                        relative=(0.5, 1.5)
+                    "numerics.current_diffusion_time_reduction_factor": (
+                        PhysicsRandomizationSpec(relative=(0.5, 1.5))
                     )
                 }
             )
@@ -1017,7 +1031,7 @@ class PlasmaxEnvTransformContractTest:
         )
 
     def test_manual_vmap_and_envelope_vmap_wrapper(self):
-        randomized_path = "numerics.resistivity_multiplier"
+        randomized_path = "numerics.current_diffusion_time_reduction_factor"
         env = PhysicsRandomizationWrapper(
             make_test_env(
                 physics_randomization={
@@ -1047,7 +1061,7 @@ class PlasmaxEnvTransformContractTest:
         assert vector_env.observation_space.shape == (2, _OBS_SIZE)
 
     def test_jvp_and_reverse_mode_through_real_torax_step(self):
-        path = "numerics.resistivity_multiplier"
+        path = "numerics.current_diffusion_time_reduction_factor"
         env = make_test_env(
             physics_randomization={path: PhysicsRandomizationSpec(relative=(0.5, 1.5))}
         )
