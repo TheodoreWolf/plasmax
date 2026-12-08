@@ -36,6 +36,7 @@ import platform
 import sys
 import tempfile
 import time
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -64,6 +65,31 @@ GROUPS = (
 )
 SLOWDOWN_RATIO = 1.25
 SLOWDOWN_SECONDS = 2.0
+# Reference per-case durations on GitHub Actions CPU runners, used only for
+# deterministic LPT shard balancing (exact values are not required; unknown
+# cases fall back to conservative backend defaults).
+_TRAJECTORY_DURATION_OVERRIDES: Mapping[tuple[str, str], float] = {
+    ("iter/hybrid/flattop", "tglfnn"): 418.0,
+    ("iter/baseline/flattop", "tglfnn"): 203.0,
+    ("iter/hybrid/rampup", "tglfnn"): 111.0,
+    ("iter/advanced/rampup", "tglfnn"): 101.0,
+    ("iter/baseline/rampup", "tglfnn"): 78.0,
+    ("iter/hybrid/rampdown", "tglfnn"): 67.0,
+    ("iter/baseline/rampdown", "tglfnn"): 43.0,
+    ("step/spp_001_ec_hd/flattop", "tglfnn_spherical"): 45.0,
+}
+_BACKEND_TRAJECTORY_SECONDS: Mapping[str, float] = {
+    "tglfnn": 33.0,
+    "tglfnn_spherical": 20.0,
+    "qlknn": 28.0,
+    "bohm_gyrobohm": 22.0,
+    "cgm": 22.0,
+    "bohm_gyrobohm_step": 10.5,
+    "mock": 5.5,
+}
+# Keep oracle/realistic together on one shard to share ``plasmax.make`` unless
+# the pair exceeds this budget (heavy TGLFNN flattop pairs split across shards).
+_PAIR_SHARD_BUDGET_SECONDS = 300.0
 
 type CaseKey = tuple[str, str, str]
 
@@ -98,6 +124,8 @@ class RunConfig:
     environments: tuple[str, ...] = ()
     backends: tuple[str, ...] = ()
     variants: tuple[Literal["oracle", "realistic"], ...] = VARIANTS
+    shard_index: int | None = None
+    shard_count: int | None = None
     output: Path = Path("outputs/env_trajectory_results.json")
     revision: str | None = None
 
@@ -263,8 +291,81 @@ def _group_for_environment(environment: str) -> str:
     raise ValueError(f"No trajectory group is defined for {environment!r}")
 
 
+def shard_name(shard_index: int, shard_count: int) -> str:
+    """Return the canonical shard label for a 1-based shard index."""
+    if shard_count < 1:
+        raise ValueError("shard_count must be at least 1")
+    if not 1 <= shard_index <= shard_count:
+        raise ValueError(
+            f"shard_index must be between 1 and {shard_count}, got {shard_index}"
+        )
+    width = max(2, len(str(shard_count)))
+    return f"shard-{shard_index:0{width}d}-of-{shard_count:0{width}d}"
+
+
+def shard_names(shard_count: int) -> tuple[str, ...]:
+    """Return all canonical shard labels for ``shard_count`` shards."""
+    return tuple(shard_name(index, shard_count) for index in range(1, shard_count + 1))
+
+
+def _estimated_creation_seconds(environment: str) -> float:
+    if environment.startswith("mock/"):
+        return 5.5
+    if environment.startswith("step/"):
+        return 32.5 if environment.endswith("/flattop") else 52.5
+    return 9.0
+
+
+def _estimated_trajectory_seconds(environment: str, backend: str) -> float:
+    return _TRAJECTORY_DURATION_OVERRIDES.get(
+        (environment, backend),
+        _BACKEND_TRAJECTORY_SECONDS.get(backend, 30.0),
+    )
+
+
+def _partition_cases_lpt(
+    cases: Sequence[CaseKey],
+    shard_count: int,
+) -> tuple[tuple[CaseKey, ...], ...]:
+    """Deterministically bin-pack cases across shards by estimated runtime."""
+    by_pair: dict[tuple[str, str], list[CaseKey]] = defaultdict(list)
+    for case in cases:
+        by_pair[(case[0], case[1])].append(case)
+
+    units: list[tuple[float, tuple[CaseKey, ...]]] = []
+    for (environment, backend), pair_cases in sorted(by_pair.items()):
+        creation = _estimated_creation_seconds(environment)
+        trajectory = _estimated_trajectory_seconds(environment, backend)
+        shared_estimate = creation + len(pair_cases) * trajectory
+        if len(pair_cases) > 1 and shared_estimate <= _PAIR_SHARD_BUDGET_SECONDS:
+            units.append((shared_estimate, tuple(pair_cases)))
+        else:
+            for case in pair_cases:
+                units.append((creation + trajectory, (case,)))
+
+    units.sort(key=lambda item: (-item[0], item[1]))
+    bins: list[list[CaseKey]] = [[] for _ in range(shard_count)]
+    loads = [0.0] * shard_count
+    for weight, unit_cases in units:
+        target = min(range(shard_count), key=lambda idx: loads[idx])
+        bins[target].extend(unit_cases)
+        loads[target] += weight
+    return tuple(tuple(bucket) for bucket in bins)
+
+
+def _run_label(cfg: RunConfig) -> str:
+    if cfg.shard_index is not None and cfg.shard_count is not None:
+        return shard_name(cfg.shard_index, cfg.shard_count)
+    return cfg.group
+
+
 def select_cases(cfg: RunConfig) -> tuple[CaseKey, ...]:
     """Return the deterministic case selection for a run configuration."""
+    if (cfg.shard_index is None) != (cfg.shard_count is None):
+        raise ValueError("shard_index and shard_count must be specified together")
+    if cfg.shard_index is not None and cfg.shard_count is not None:
+        shard_name(cfg.shard_index, cfg.shard_count)
+
     available_environments = {case[0] for case in FULL_CASES}
     available_backends = {case[1] for case in FULL_CASES}
     unknown_environments = set(cfg.environments) - available_environments
@@ -286,6 +387,8 @@ def select_cases(cfg: RunConfig) -> tuple[CaseKey, ...]:
         and (not cfg.backends or case[1] in cfg.backends)
         and case[2] in cfg.variants
     )
+    if cfg.shard_index is not None and cfg.shard_count is not None:
+        selected = _partition_cases_lpt(selected, cfg.shard_count)[cfg.shard_index - 1]
     if not selected:
         raise ValueError("The requested filters select no valid trajectory cases")
     return selected
@@ -294,7 +397,7 @@ def select_cases(cfg: RunConfig) -> tuple[CaseKey, ...]:
 def _selection(cfg: RunConfig, cases: Sequence[CaseKey]) -> Selection:
     is_full = tuple(cases) == FULL_CASES
     return Selection(
-        groups=(cfg.group,),
+        groups=(_run_label(cfg),),
         environments=tuple(sorted({case[0] for case in cases})),
         backends=tuple(sorted({case[1] for case in cases})),
         variants=tuple(sorted({case[2] for case in cases})),
@@ -304,13 +407,48 @@ def _selection(cfg: RunConfig, cases: Sequence[CaseKey]) -> Selection:
     )
 
 
+class _BaseEnvCache:
+    """Single-entry cache sharing bare ``plasmax.make`` across sibling variants."""
+
+    def __init__(self) -> None:
+        self._key: tuple[str, str] | None = None
+        self._env: Any = None
+        self._seconds: float = 0.0
+
+    def get(self, environment: str, backend: str) -> tuple[Any, float]:
+        key = (environment, backend)
+        if self._key == key and self._env is not None:
+            return self._env, self._seconds
+        self.clear()
+        started = time.perf_counter()
+        env = plasmax.make(environment, backend)
+        seconds = time.perf_counter() - started
+        self._key = key
+        self._env = env
+        self._seconds = seconds
+        return env, seconds
+
+    def clear(self) -> None:
+        self._key = None
+        self._env = None
+        self._seconds = 0.0
+
+
+_ACTIVE_BASE_ENV_CACHE: _BaseEnvCache | None = None
+
+
 def _run_to_boundary(environment: Any) -> tuple[Any, jax.Array]:
-    state, info = environment.init(jax.random.key(SEED))
-    action = jnp.zeros(
-        environment.action_space.shape,
-        dtype=environment.action_space.dtype,
-    )
-    _, info, steps = _advance_to_boundary(environment, state, info, action)
+    @jax.jit
+    def run(key: jax.Array) -> tuple[Any, jax.Array]:
+        state, info = environment.init(key)
+        action = jnp.zeros(
+            environment.action_space.shape,
+            dtype=environment.action_space.dtype,
+        )
+        _, info, steps = _advance_to_boundary(environment, state, info, action)
+        return info, steps
+
+    info, steps = run(jax.random.key(SEED))
     jax.block_until_ready((info, steps))
     return info, steps
 
@@ -318,26 +456,27 @@ def _run_to_boundary(environment: Any) -> tuple[Any, jax.Array]:
 def _advance_to_boundary(
     environment: Any, state: Any, info: Any, action: jax.Array
 ) -> tuple[Any, Any, jax.Array]:
-    active = ~(info.terminated | info.truncated)
+    active = jnp.asarray(~(info.terminated | info.truncated), dtype=jnp.bool_)
     steps = jnp.zeros((), dtype=jnp.int32)
+    max_steps = environment.max_steps
 
-    def scan_step(carry: tuple[Any, Any, jax.Array, jax.Array], _):
-        def step(active_carry):
-            state, _, _, steps = active_carry
-            state, info = environment.step(state, action)
-            active = ~(info.terminated | info.truncated)
-            return state, info, active, steps + 1
+    def cond(carry: tuple[Any, Any, jax.Array, jax.Array]) -> jax.Array:
+        _, _, active, steps = carry
+        return active & (steps < max_steps)
 
-        carry = jax.lax.cond(carry[2], step, lambda frozen: frozen, carry)
-        return carry, None
+    def body(
+        carry: tuple[Any, Any, jax.Array, jax.Array],
+    ) -> tuple[Any, Any, jax.Array, jax.Array]:
+        state, _, _, steps = carry
+        state, info = environment.step(state, action)
+        active = jnp.asarray(~(info.terminated | info.truncated), dtype=jnp.bool_)
+        return state, info, active, steps + 1
 
-    final, _ = jax.lax.scan(
-        scan_step,
+    state, info, _, steps = jax.lax.while_loop(
+        cond,
+        body,
         (state, info, active, steps),
-        None,
-        length=environment.max_steps,
     )
-    state, info, _, steps = final
     return state, info, steps
 
 
@@ -348,10 +487,15 @@ def run_case(environment: str, backend: str, variant: str) -> CaseResult:
     trajectory_started: float | None = None
     first_trajectory_seconds: float | None = None
     try:
-        env = (RealisticWrappers if variant == "realistic" else OracleWrappers)(
-            plasmax.make(environment, backend)
-        )
-        creation_seconds = time.perf_counter() - creation_started
+        wrap = RealisticWrappers if variant == "realistic" else OracleWrappers
+        if _ACTIVE_BASE_ENV_CACHE is not None:
+            base_env, base_seconds = _ACTIVE_BASE_ENV_CACHE.get(environment, backend)
+            wrap_started = time.perf_counter()
+            env = wrap(base_env)
+            creation_seconds = base_seconds + (time.perf_counter() - wrap_started)
+        else:
+            env = wrap(plasmax.make(environment, backend))
+            creation_seconds = time.perf_counter() - creation_started
         trajectory_started = time.perf_counter()
         info, steps = _run_to_boundary(env)
         first_trajectory_seconds = time.perf_counter() - trajectory_started
@@ -640,6 +784,7 @@ def print_results(results: Sequence[CaseResult]) -> None:
 
 
 def run_trajectories(cfg: RunConfig) -> int:
+    global _ACTIVE_BASE_ENV_CACHE
     cases = select_cases(cfg)
     revision = cfg.revision or os.environ.get("GITHUB_SHA")
     report = TrajectoryReport(
@@ -647,7 +792,7 @@ def run_trajectories(cfg: RunConfig) -> int:
         complete=False,
         revision=revision,
         generated_at_utc=_utc_now(),
-        runners=(_runner_metadata(cfg.group),),
+        runners=(_runner_metadata(_run_label(cfg)),),
         selection=_selection(cfg, cases),
         results=(),
     )
@@ -658,27 +803,39 @@ def run_trajectories(cfg: RunConfig) -> int:
         flush=True,
     )
     results: list[CaseResult] = []
-    for index, (environment, backend, variant) in enumerate(cases, start=1):
-        label = f"{environment} / {backend} / {variant}"
-        print(f"[{index}/{len(cases)}] {label}", flush=True)
-        result = run_case(environment, backend, variant)
-        results.append(result)
-        report = _refresh_report(report, results=results)
-        write_report(report, cfg.output)
-        if result.status == "ok":
-            print(
-                f"  ok: creation={result.creation_seconds:.3f}s, "
-                f"first trajectory={result.first_trajectory_seconds:.3f}s, "
-                f"steps={result.steps}, boundary={result.boundary}",
-                flush=True,
+    cache = _BaseEnvCache()
+    previous_cache = _ACTIVE_BASE_ENV_CACHE
+    _ACTIVE_BASE_ENV_CACHE = cache
+    try:
+        for index, (environment, backend, variant) in enumerate(cases, start=1):
+            label = f"{environment} / {backend} / {variant}"
+            print(f"[{index}/{len(cases)}] {label}", flush=True)
+            result = run_case(environment, backend, variant)
+            results.append(result)
+            report = _refresh_report(report, results=results)
+            write_report(report, cfg.output)
+            if result.status == "ok":
+                print(
+                    f"  ok: creation={result.creation_seconds:.3f}s, "
+                    f"first trajectory={result.first_trajectory_seconds:.3f}s, "
+                    f"steps={result.steps}, boundary={result.boundary}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"  error: {result.error_type}: {result.error_message}",
+                    flush=True,
+                )
+            next_pair = (
+                (cases[index][0], cases[index][1]) if index < len(cases) else None
             )
-        else:
-            print(
-                f"  error: {result.error_type}: {result.error_message}",
-                flush=True,
-            )
-        jax.clear_caches()
-        gc.collect()
+            if next_pair != (environment, backend):
+                cache.clear()
+            jax.clear_caches()
+            gc.collect()
+    finally:
+        cache.clear()
+        _ACTIVE_BASE_ENV_CACHE = previous_cache
 
     report = _refresh_report(report, complete=True, results=results)
     write_report(report, cfg.output)
@@ -1309,12 +1466,6 @@ def build_report(cfg: ReportConfig) -> int:
                 raise ValueError("baseline contains failed cases")
             if cfg.expected_groups and not baseline.selection.full_matrix:
                 raise ValueError("baseline does not contain a full trajectory matrix")
-            if cfg.expected_groups and set(baseline.selection.groups) != set(
-                cfg.expected_groups
-            ):
-                raise ValueError(
-                    "baseline groups do not match the full trajectory matrix"
-                )
             if cfg.require_baseline and not baseline.revision:
                 raise ValueError("baseline does not record a commit revision")
         except ValueError as error:

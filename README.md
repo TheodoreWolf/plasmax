@@ -4,6 +4,10 @@
 
 # Plasmax: differentiable & parallelizable environments for kinetic control in Tokamaks
 
+[![PyPI version](https://img.shields.io/pypi/v/plasmax)](https://pypi.org/project/plasmax/)
+[![codecov](https://codecov.io/gh/TheodoreWolf/plasmax/graph/badge.svg)](https://codecov.io/gh/TheodoreWolf/plasmax)
+[![Control Room demo](https://raw.githubusercontent.com/TheodoreWolf/plasmax/main/assets/control-room-badge.svg)](https://theowolf-control-room.hf.space/)
+
 `plasmax` provides JAX-native fusion-control environments built on
 [TORAX](https://github.com/google-deepmind/torax).
 The environments are inspired by real tokamak devices; ITER, SPARC, STEP, and KSTAR.

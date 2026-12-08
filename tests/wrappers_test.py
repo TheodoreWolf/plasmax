@@ -9,6 +9,7 @@ existing physics-facing assertions.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import inspect
 
 import chex
@@ -38,8 +39,8 @@ from helpers import (
     CheapBoundaryEnv,
     CheapBoundaryState,
     make_test_config,
+    make_test_env,
 )
-from helpers import make_test_env as _make_base_env
 
 from plasmax.environment.config import parse_env_and_backend
 from plasmax.environment.factory import _build_env
@@ -76,6 +77,17 @@ from plasmax.wrappers import (
 
 _DEFAULT_LAYOUT = ObsLayout.from_specs(PROFILE_OBS_SPECS, SCALAR_OBS_SPECS, N_RHO)
 _ACTION = NOMINAL_ACTION
+
+
+@functools.cache
+def _default_base_env():
+    return make_test_env()
+
+
+def _make_base_env(*args, **kwargs):
+    if not args and not kwargs:
+        return _default_base_env()
+    return make_test_env(*args, **kwargs)
 
 
 class WrapperDefaultsTest:

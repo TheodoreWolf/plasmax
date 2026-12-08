@@ -27,10 +27,16 @@ class CollectLeanTest:
     @classmethod
     def setup_class(cls):
         cls.env = RealisticWrappers(make("mock/circular/smoke", "mock"))
+        action_dim = cls.env.action_space.shape[0]
+
+        def zero_act(_obs, _rng):
+            return jnp.zeros((action_dim,))
+
+        cls._zero_act = staticmethod(zero_act)
 
     def _collect(self, lean, num_steps=4):
         return collect_episodes(
-            lambda obs, rng: jnp.zeros((self.env.action_space.shape[0],)),
+            self._zero_act,
             self.env,
             jax.random.key(0),
             num_steps=num_steps,

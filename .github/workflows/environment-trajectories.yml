@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -21,22 +22,81 @@ env:
   PYTHONUNBUFFERED: "1"
 
 jobs:
-  collect:
-    name: Collect (${{ matrix.group }})
+  changes:
+    name: Check relevant changes
     if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+
+    steps:
+      - name: Detect trajectory-relevant file changes
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pattern='^(src/plasmax/|benchmarks/env_trajectory\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/environment-trajectories\.yml$)'
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          files=""
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if ! files="$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')"; then
+              echo "Could not list PR files; running trajectories."
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if ! files="$(gh api "repos/${REPOSITORY}/compare/${BEFORE_SHA}...${AFTER_SHA}" --jq 'if (.files | length) >= 300 then "TOO_MANY_FILES" else .files[].filename end')"; then
+              echo "Could not compare push commits; running trajectories."
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$files" == "TOO_MANY_FILES" ]]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if grep -Eq "$pattern" <<<"$files"; then
+            echo "Trajectory-relevant files changed; running matrix."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No environment, benchmark, or dependency files changed; skipping matrix."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  collect:
+    name: Collect (shard ${{ matrix.shard }}/14)
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
     strategy:
       fail-fast: false
       matrix:
-        group:
-          - iter-baseline
-          - iter-hybrid
-          - iter-advanced
-          - sparc-prd
-          - sparc-reduced-field
-          - step
-          - mock
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
     steps:
       - name: Check out repository
@@ -57,28 +117,31 @@ jobs:
 
       - name: Run environment trajectories
         continue-on-error: true
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
         run: >-
           uv run python benchmarks/env_trajectory.py run
-          --group "${{ matrix.group }}"
-          --output "outputs/env-trajectory-${{ matrix.group }}.json"
+          --shard-index "${{ matrix.shard }}"
+          --shard-count 14
+          --output "outputs/env-trajectory-shard-${{ matrix.shard }}.json"
           --revision "$GITHUB_SHA"
 
       - name: Upload trajectory shard
         if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: environment-trajectory-shard-${{ matrix.group }}
-          path: outputs/env-trajectory-${{ matrix.group }}.json
+          name: environment-trajectory-shard-${{ matrix.shard }}
+          path: outputs/env-trajectory-shard-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 1
 
   report:
     name: Environment trajectory report
     if: >-
-      ${{ always() &&
+      ${{ !cancelled() &&
           (github.event_name != 'workflow_dispatch' ||
            github.ref == 'refs/heads/main') }}
-    needs: collect
+    needs: [changes, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -87,11 +150,28 @@ jobs:
       checks: write
 
     steps:
+      - name: Fail if change detection did not succeed
+        if: ${{ needs.changes.result != 'success' }}
+        shell: bash
+        run: |
+          echo "Change-detection job ended with result: ${{ needs.changes.result }}" >&2
+          exit 1
+
+      - name: Note skipped trajectory run
+        if: ${{ needs.changes.result == 'success' && needs.changes.outputs.run != 'true' }}
+        shell: bash
+        run: |
+          {
+            printf '## Environment trajectory report\n\n'
+            printf 'Skipped: no environment, benchmark, or dependency files changed.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check out repository
+        if: ${{ needs.changes.outputs.run == 'true' }}
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Download trajectory shards
-        if: ${{ always() }}
+        if: ${{ always() && needs.changes.outputs.run == 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -99,6 +179,7 @@ jobs:
           path: downloaded-shards
 
       - name: Set up uv and Python
+        if: ${{ needs.changes.outputs.run == 'true' }}
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
           version: "0.11.28"
@@ -109,11 +190,12 @@ jobs:
             uv.lock
 
       - name: Install development dependencies
+        if: ${{ needs.changes.outputs.run == 'true' }}
         run: uv sync --locked --group dev
 
       - name: Find main baseline
         id: baseline
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ needs.changes.outputs.run == 'true' && github.event_name == 'pull_request' }}
         continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -167,7 +249,7 @@ jobs:
           printf 'run_id=%s\n' "$selected_run" >> "$GITHUB_OUTPUT"
 
       - name: Download main baseline
-        if: ${{ github.event_name == 'pull_request' && steps.baseline.outputs.run_id != '' }}
+        if: ${{ needs.changes.outputs.run == 'true' && github.event_name == 'pull_request' && steps.baseline.outputs.run_id != '' }}
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -179,7 +261,7 @@ jobs:
 
       - name: Compare pull request with main
         id: comparison
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ needs.changes.outputs.run == 'true' && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
@@ -196,36 +278,50 @@ jobs:
             --output outputs/env_trajectory_results.json \
             --markdown-output outputs/env_trajectory_report.md \
             --expected-groups \
-              iter-baseline \
-              iter-hybrid \
-              iter-advanced \
-              sparc-prd \
-              sparc-reduced-field \
-              step \
-              mock \
+              shard-01-of-14 \
+              shard-02-of-14 \
+              shard-03-of-14 \
+              shard-04-of-14 \
+              shard-05-of-14 \
+              shard-06-of-14 \
+              shard-07-of-14 \
+              shard-08-of-14 \
+              shard-09-of-14 \
+              shard-10-of-14 \
+              shard-11-of-14 \
+              shard-12-of-14 \
+              shard-13-of-14 \
+              shard-14-of-14 \
             --expected-baseline-revision "$BASE_SHA" \
             --require-baseline \
             "${baseline_args[@]}"
 
       - name: Build main baseline
         id: main_report
-        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        if: ${{ needs.changes.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         run: >-
           uv run python benchmarks/env_trajectory.py report
           --inputs downloaded-shards
           --output outputs/env_trajectory_results.json
           --markdown-output outputs/env_trajectory_report.md
           --expected-groups
-          iter-baseline
-          iter-hybrid
-          iter-advanced
-          sparc-prd
-          sparc-reduced-field
-          step
-          mock
+          shard-01-of-14
+          shard-02-of-14
+          shard-03-of-14
+          shard-04-of-14
+          shard-05-of-14
+          shard-06-of-14
+          shard-07-of-14
+          shard-08-of-14
+          shard-09-of-14
+          shard-10-of-14
+          shard-11-of-14
+          shard-12-of-14
+          shard-13-of-14
+          shard-14-of-14
 
       - name: Add report to job summary
-        if: ${{ always() }}
+        if: ${{ always() && needs.changes.outputs.run == 'true' }}
         shell: bash
         run: |
           if [[ -f outputs/env_trajectory_report.md ]]; then
@@ -238,7 +334,7 @@ jobs:
           fi
 
       - name: Upload pull request results
-        if: ${{ always() && github.event_name == 'pull_request' }}
+        if: ${{ always() && needs.changes.outputs.run == 'true' && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: environment-trajectory-pr-${{ github.event.pull_request.number }}
@@ -250,7 +346,7 @@ jobs:
           retention-days: 14
 
       - name: Upload main baseline
-        if: ${{ steps.main_report.outcome == 'success' }}
+        if: ${{ needs.changes.outputs.run == 'true' && steps.main_report.outcome == 'success' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: environment-trajectory-baseline
@@ -260,7 +356,8 @@ jobs:
 
       - name: Show environment changes in PR checks
         if: >-
-          ${{ github.event_name == 'pull_request' &&
+          ${{ needs.changes.outputs.run == 'true' &&
+              github.event_name == 'pull_request' &&
               github.event.pull_request.head.repo.full_name == github.repository &&
               steps.comparison.outcome == 'success' &&
               (steps.comparison.outputs.behavior_changes > 0 ||
