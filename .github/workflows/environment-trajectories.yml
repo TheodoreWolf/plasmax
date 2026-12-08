@@ -92,7 +92,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
       JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
     strategy:
       fail-fast: false
@@ -118,6 +117,8 @@ jobs:
 
       - name: Run environment trajectories
         continue-on-error: true
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
         run: >-
           uv run python benchmarks/env_trajectory.py run
           --shard-index "${{ matrix.shard }}"

@@ -49,7 +49,6 @@ jobs:
     timeout-minutes: 60
     env:
       JAX_PLATFORMS: cpu
-      JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
       JAX_COMPILATION_CACHE_MAX_SIZE: "1073741824"
       JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
 
@@ -80,6 +79,8 @@ jobs:
         run: uv sync --locked --group dev
 
       - name: Run fast test suite
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
         run: >-
           uv run pytest -n auto --dist worksteal -m "not integration"
           --cov
@@ -103,7 +104,6 @@ jobs:
     timeout-minutes: 60
     env:
       JAX_PLATFORMS: cpu
-      JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
       JAX_COMPILATION_CACHE_MAX_SIZE: "1073741824"
       JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0.5"
 
@@ -134,6 +134,8 @@ jobs:
         run: uv sync --locked --group dev
 
       - name: Run integration test suite
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
         run: >-
           uv run pytest -n auto --dist worksteal -m integration
           --cov
